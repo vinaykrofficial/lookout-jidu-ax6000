@@ -119,8 +119,9 @@ function paint(force) {
     ARCS.push([ll, p]);
     PINS.push({ ll, lab: i < 4 && p >= 1 ? `<span class="flag">${flag(cc)}</span>${esc(cname(cc))}<em>${pf(p)}</em>` : '', tip: `<b>${esc(cname(cc))}</b> · ${pf(p)} of data`, cc }); });
   // who carries it
+  const ispOrg = (L.D() && L.D().wan && L.D().wan.isp_org) || 'ISP';
   const air = Math.min(P.ai || 0, home), rest = Math.max(0, home - air), out = abroad.reduce((a, [, v]) => a + v, 0) + unA;
-  const W3 = [['Inside Airtel', air, 'var(--cat-1)', "servers in Airtel's own network. Netflix, YouTube and Hotstar often stream from cache servers there, so that traffic never leaves it"], [`Rest of ${HOMENAME}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME}`],
+  const W3 = [[`Inside ${esc(ispOrg)}`, air, 'var(--cat-1)', `servers in ${ispOrg}'s own network. Netflix, YouTube and Hotstar often stream from cache servers there, so that traffic never leaves it`], [`Rest of ${HOMENAME}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME}`],
     ['Abroad', out, 'var(--cat-2)', abroad.slice(0, 2).map(([cc]) => cname(cc)).join(' and ') || 'other countries']];
   if (unN + unM > 0) W3.push(["Couldn't place", unN + unM, 'var(--cat-o)', unM ? 'still being measured, or the server doesn\'t answer' : "the server doesn't answer, or timing alone can't decide"]);
   let pcs = W3.map(w => Math.round(pct(w[1], T))); const fix = 100 - pcs.reduce((a, b) => a + b, 0); pcs[pcs.indexOf(Math.max(...pcs))] += fix;

@@ -3,13 +3,54 @@
 -- nd_key cookie. Ops: state, day, ins, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow.
 local jsonc = require "luci.jsonc"
-local BASE = os.getenv("ND_BASE") or "/tmp/app/netdash"
-local DATA = BASE .. "/data"
-local RUN = "/tmp/netdash"
+local BASE = os.getenv("ND_BASE") or "/usr/share/lookout"
+local DATA = os.getenv("ND_DATA") or "/etc/lookout/data"
+local RUN = os.getenv("ND_RUN") or "/tmp/lookout"
 
 local function readf(p) local f = io.open(p, "r"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
 local function writef(p, d) local t = p .. ".tmp"; local f = io.open(t, "w"); if not f then return false end; f:write(d); f:close(); os.rename(t, p); return true end
+local function sh(c) local f = io.popen(c .. " 2>/dev/null"); if not f then return "" end; local d = f:read("*a") or ""; f:close(); return d end
 local function loadjson(p) local ok, v = pcall(jsonc.parse, readf(p) or ""); return (ok and type(v) == "table") and v or {} end
+local function ap_ifaces()
+  local list, cur = {}, nil
+  for line in sh("iw dev"):gmatch("[^\n]+") do
+    local ifn = line:match("^%s*Interface%s+(%S+)")
+    if ifn then cur = ifn
+    elseif cur and line:match("^%s*type%s+AP") then list[#list + 1] = cur; cur = nil end
+  end
+  if #list == 0 then return { "phy0-ap0", "phy1-ap0", "wlan0", "wlan1" } end
+  return list
+end
+local function lan_info()
+  local dev, ip, mask = os.getenv("ND_LAN_IF"), os.getenv("ND_LAN_IP"), 24
+  local ok, st = pcall(jsonc.parse, sh("ubus call network.interface.lan status"))
+  if ok and type(st) == "table" then
+    if not dev or dev == "" then dev = st.l3_device or st.device end
+    local a = type(st["ipv4-address"]) == "table" and st["ipv4-address"][1]
+    if type(a) == "table" then
+      if not ip or ip == "" then ip = a.address end
+      mask = tonumber(a.mask) or 24
+    end
+  end
+  if not dev or dev == "" then dev = sh("uci -q get network.lan.device"):gsub("%s+", "") end
+  if not ip or ip == "" then ip = sh("uci -q get network.lan.ipaddr"):gsub("%s+", "") end
+  return { dev = (dev ~= "" and dev) or "br-lan", ip = (ip ~= "" and ip) or "192.168.2.1", mask = mask }
+end
+local function ip4_num(s)
+  local a, b, c, d = tostring(s or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+  a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+  if not (a and b and c and d) or a > 255 or b > 255 or c > 255 or d > 255 then return nil end
+  return ((a * 256 + b) * 256 + c) * 256 + d
+end
+local function in_lan(ip, lan_ip, mask)
+  local v, n = ip4_num(ip), ip4_num(lan_ip)
+  if not v or not n then return false end
+  local m = tonumber(mask) or 24
+  if m <= 0 then return true end
+  if m >= 32 then return v == n end
+  local div = 2 ^ (32 - m)
+  return math.floor(v / div) == math.floor(n / div)
+end
 local function out(code, obj, ctype)
   io.write("Status: " .. code .. "\r\nContent-Type: " .. (ctype or "application/json") .. "\r\nCache-Control: no-store\r\n\r\n")
   io.write(type(obj) == "string" and obj or jsonc.stringify(obj))
@@ -112,13 +153,13 @@ if op == "wifi" or op == "wifi_save" or op == "wifi_del" then
     mac = validmac(mac)
     if mac then
       res.mac = mac
-      for _, ifn in ipairs({ "wlan0", "wlan1" }) do
-        local p = io.popen("iw dev " .. ifn .. " station get " .. mac .. " 2>/dev/null"); local o = p:read("*a"); p:close()
+      for _, ifn in ipairs(ap_ifaces()) do
+        local o = sh("iw dev " .. ifn .. " station get " .. mac)
         local sig = tonumber(o:match("\n%s*signal:%s*(%-?%d+)") or "")
         if sig then
-          local p2 = io.popen("iw dev " .. ifn .. " info 2>/dev/null"); local inf = p2:read("*a"); p2:close()
+          local inf = sh("iw dev " .. ifn .. " info")
           local mhz = tonumber(inf:match("channel %d+ %((%d+) MHz") or "")
-          res.sta = { sig = sig, avg = tonumber(o:match("signal avg:%s*(%-?%d+)") or ""), band = mhz and (mhz > 4000 and "5" or "2.4") or (ifn == "wlan1" and "5" or "2.4"),
+          res.sta = { sig = sig, avg = tonumber(o:match("signal avg:%s*(%-?%d+)") or ""), band = mhz and (mhz > 4000 and "5" or "2.4") or "2.4",
             ssid = inf:match("ssid ([^\n]+)"), link = tonumber(o:match("tx bitrate:%s*([%d%.]+)") or ""), rx = tonumber(o:match("rx bitrate:%s*([%d%.]+)") or ""),
             txp = tonumber(o:match("tx packets:%s*(%d+)") or ""), txr = tonumber(o:match("tx retries:%s*(%d+)") or ""),
             idle = tonumber(o:match("inactive time:%s*(%d+)") or "") }
@@ -175,27 +216,41 @@ end
 
 if op == "block" or op == "unblock" then
   local b = loadjson(DATA .. "/blocked.json")
-  local rule = "NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP"
-  if op == "block" then
-    b[mac] = true
-    os.execute("iptables -C " .. rule .. " 2>/dev/null || iptables -A " .. rule)
-    os.execute("ip6tables -C " .. rule .. " 2>/dev/null || ip6tables -A " .. rule)
-    -- kick it off Wi-Fi so flows already in the hardware fast path are dropped too
-    os.execute("iw dev wlan0 station del " .. mac .. " 2>/dev/null; iw dev wlan1 station del " .. mac .. " 2>/dev/null")
+  local has_nft = sh("command -v nft") ~= ""
+  if has_nft then
+    os.execute("nft add table inet lookout_block 2>/dev/null; nft add set inet lookout_block blocked_macs '{ type ether_addr; }' 2>/dev/null; nft list chain inet lookout_block forward >/dev/null 2>&1 || { nft add chain inet lookout_block forward '{ type filter hook forward priority -10; policy accept; }'; nft add rule inet lookout_block forward ether saddr @blocked_macs drop; }")
+    if op == "block" then
+      b[mac] = true
+      os.execute("nft add element inet lookout_block blocked_macs '{ " .. mac .. " }' 2>/dev/null")
+      for _, ifn in ipairs(ap_ifaces()) do os.execute("iw dev " .. ifn .. " station del " .. mac .. " 2>/dev/null") end
+    else
+      b[mac] = nil
+      os.execute("nft delete element inet lookout_block blocked_macs '{ " .. mac .. " }' 2>/dev/null")
+    end
   else
-    b[mac] = nil
-    os.execute("while iptables -D " .. rule .. " 2>/dev/null; do :; done; while ip6tables -D " .. rule .. " 2>/dev/null; do :; done")
+    local rule = "NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP"
+    if op == "block" then
+      b[mac] = true
+      os.execute("iptables -C " .. rule .. " 2>/dev/null || iptables -A " .. rule)
+      os.execute("ip6tables -C " .. rule .. " 2>/dev/null || ip6tables -A " .. rule)
+      for _, ifn in ipairs(ap_ifaces()) do os.execute("iw dev " .. ifn .. " station del " .. mac .. " 2>/dev/null") end
+    else
+      b[mac] = nil
+      os.execute("while iptables -D " .. rule .. " 2>/dev/null; do :; done; while ip6tables -D " .. rule .. " 2>/dev/null; do :; done")
+    end
   end
   writef(DATA .. "/blocked.json", jsonc.stringify(b)); touch()
   return out("200 OK", { ok = true, blocked = b[mac] or false })
 end
 
 if op == "capture" then
+  if sh("command -v tcpdump") == "" then return out("501 Not Implemented", { error = "tcpdump is not installed on the router" }) end
+  local lan = lan_info()
   local ip = tostring(body.ip or "")
-  if not ip:match("^192%.168%.1%.%d+$") then return out("400 Bad Request", { error = "ip" }) end
+  if not in_lan(ip, lan.ip, lan.mask) then return out("400 Bad Request", { error = "ip" }) end
   local id = mac:gsub(":", "")
   local f = RUN .. "/cap-" .. id .. ".pcap"
-  os.execute("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i br0 -s 256 -c 30000 -U -w " .. f .. " host " .. ip ..
+  os.execute("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i " .. lan.dev .. " -s 256 -c 30000 -U -w " .. f .. " host " .. ip ..
              " >/dev/null 2>&1 & P=$!; sleep 30; kill $P 2>/dev/null) </dev/null >/dev/null 2>&1 &")
   return out("200 OK", { ok = true, ready_in = 31, file = "cap-" .. id .. ".pcap" })
 end

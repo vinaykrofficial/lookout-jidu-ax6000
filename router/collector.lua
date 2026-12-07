@@ -1,18 +1,12 @@
 #!/usr/bin/lua
--- netdash collector: samples Wi-Fi, WAN, DNS and conntrack every 2 s and
--- writes /tmp/netdash/state.json for the dashboard. Read-only on the system;
--- the only things it writes are its own files under /tmp/netdash and
--- $ND_BASE/data (history, names, events). One exception, the SSH guard (see
--- ssh_guard): if SSH gets switched off it switches it back on.
+-- lookout collector: samples Wi-Fi, WAN, DNS and conntrack every 2 s and
+-- writes /tmp/lookout/state.json for the dashboard.
 local jsonc = require "luci.jsonc"
 local nixio = require "nixio"
 
-local BASE    = os.getenv("ND_BASE") or "/tmp/app/netdash"
-local DATA    = BASE .. "/data"
-local RUN     = "/tmp/netdash"
-local DNSLOG  = RUN .. "/dns.log"
-local WAN     = os.getenv("ND_WAN") or "ppp111"
-local LAN4    = "^192%.168%.1%."
+local BASE    = os.getenv("ND_BASE") or "/usr/share/lookout"
+local DATA    = os.getenv("ND_DATA") or "/etc/lookout/data"
+local RUN     = os.getenv("ND_RUN") or "/tmp/lookout"
 local ONESHOT = os.getenv("ONESHOT") == "1"
 local TICK    = 2    -- seconds per cycle while someone has the dashboard open
 local IDLE    = 10   -- seconds per cycle when nobody is looking (history, DNS and logs keep going)
@@ -33,6 +27,120 @@ local function viewing() local st = require("nixio.fs").stat(VIEWF); return st ~
 local function ring(t, v, n) t[#t + 1] = v; while #t > n do table.remove(t, 1) end end
 local function r1(x) return math.floor(x * 10 + 0.5) / 10 end
 local function r2(x) return math.floor(x * 100 + 0.5) / 100 end
+
+---------------------------------------------------------------- OpenWrt platform helpers
+local ow = { lan_dev = "br-lan", lan_ip = "192.168.2.1", lan_mask = 24, wan_dev = "wan", isp_name = "JioFiber", isp_org = "Jio", port = 8080 }
+function ow.uci(k) return (sh("uci -q get " .. k):gsub("^%s+", ""):gsub("%s+$", "")) end
+function ow.ip4n(s)
+  local a, b, c, d = tostring(s or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+  a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+  if not (a and b and c and d) or a > 255 or b > 255 or c > 255 or d > 255 then return nil end
+  return ((a * 256 + b) * 256 + c) * 256 + d
+end
+function ow.in_lan(ip)
+  local v, n = ow.ip4n(ip), ow.ip4n(ow.lan_ip)
+  if not v or not n then return false end
+  local m = ow.lan_mask or 24
+  if m <= 0 then return true end
+  if m >= 32 then return v == n end
+  local div = 2 ^ (32 - m)
+  return math.floor(v / div) == math.floor(n / div)
+end
+function ow.init()
+  local ok, b = pcall(jsonc.parse, sh("ubus call system board"))
+  if ok and type(b) == "table" then
+    ow.model = b.model or (readf("/tmp/sysinfo/model") or ""):gsub("%s+$", "")
+    ow.soc = b.system or "ARM64"
+    ow.fw = type(b.release) == "table" and (b.release.description or b.release.version) or "OpenWrt"
+  else
+    ow.model = (readf("/tmp/sysinfo/model") or "Jidu AX6000 (Model 6411)"):gsub("%s+$", "")
+    ow.soc = "Qualcomm IPQ9554"
+    ow.fw = "OpenWrt"
+  end
+  if not ow.model or ow.model == "" then ow.model = "Jidu AX6000 (Model 6411)" end
+  local env_isp = os.getenv("ND_ISP_NAME") or ow.uci("lookout.main.isp_name")
+  local env_org = os.getenv("ND_ISP_ORG") or ow.uci("lookout.main.isp_org")
+  if env_isp ~= "" then ow.isp_name = env_isp end
+  if env_org ~= "" then ow.isp_org = env_org end
+  local env_port = tonumber(os.getenv("ND_PORT") or ow.uci("lookout.main.port") or "")
+  if env_port and env_port > 0 then ow.port = env_port end
+  ow.has_nft = sh("command -v nft") ~= ""
+  local lf = ow.uci("dhcp.@dnsmasq[0].logfacility")
+  ow.dnslog = (lf ~= "" and lf ~= "-") and lf or (RUN .. "/dns.log")
+end
+function ow.refresh_net()
+  local want_wan = os.getenv("ND_WAN") or ow.uci("lookout.main.wan_if")
+  local want_lan = os.getenv("ND_LAN_IF") or ow.uci("lookout.main.lan_if")
+  local want_ip = os.getenv("ND_LAN_IP") or ow.uci("lookout.main.bind_ip")
+  local ok, d = pcall(jsonc.parse, sh("ubus call network.interface dump"))
+  local wan_pick, wan_met
+  if ok and type(d) == "table" and type(d.interface) == "table" then
+    for _, ifc in ipairs(d.interface) do
+      if ifc.interface == "lan" then
+        ow.lan_dev = (want_lan ~= "" and want_lan) or ifc.l3_device or ifc.device or ow.lan_dev
+        local a = type(ifc["ipv4-address"]) == "table" and ifc["ipv4-address"][1]
+        if type(a) == "table" and a.address then
+          ow.lan_ip = (want_ip ~= "" and want_ip) or a.address
+          ow.lan_mask = tonumber(a.mask) or 24
+        end
+      end
+      if want_wan ~= "" then
+        if ifc.interface == want_wan or ifc.l3_device == want_wan or ifc.device == want_wan then wan_pick = ifc end
+      elseif ifc.up and type(ifc.route) == "table" then
+        for _, rt in ipairs(ifc.route) do
+          if rt.target == "0.0.0.0" and rt.mask == 0 and rt.nexthop and rt.nexthop ~= "" then
+            local m = tonumber(rt.metric) or tonumber(ifc.metric) or 0
+            if not wan_met or m < wan_met then wan_met = m; wan_pick = ifc end
+          end
+        end
+      end
+      if not wan_pick and want_wan == "" and ifc.interface == "wan" then wan_pick = ifc end
+    end
+  end
+  if want_lan ~= "" then ow.lan_dev = want_lan end
+  if want_ip ~= "" then ow.lan_ip = want_ip
+  elseif ow.lan_ip == "" then local uip = ow.uci("network.lan.ipaddr"); if uip ~= "" then ow.lan_ip = uip end end
+  if wan_pick then
+    ow.wan_dev = wan_pick.l3_device or wan_pick.device or (want_wan ~= "" and want_wan) or "wan"
+    local a = type(wan_pick["ipv4-address"]) == "table" and wan_pick["ipv4-address"][1]
+    ow.wan_ip = type(a) == "table" and a.address or nil
+    ow.wan_peer = nil
+    if type(wan_pick.route) == "table" then
+      for _, rt in ipairs(wan_pick.route) do
+        if rt.target == "0.0.0.0" and rt.mask == 0 and rt.nexthop and rt.nexthop ~= "" then ow.wan_peer = rt.nexthop; break end
+      end
+    end
+  elseif want_wan ~= "" then
+    ow.wan_dev = want_wan
+  end
+  if not ow.wan_peer then
+    for line in (readf("/proc/net/route") or ""):gmatch("[^\n]+") do
+      local ifn, dst, gw = line:match("^(%S+)%s+(%x+)%s+(%x+)")
+      if dst == "00000000" and gw and gw ~= "00000000" then
+        local a, b, c, e = gw:match("(%x%x)(%x%x)(%x%x)(%x%x)")
+        if a then ow.wan_peer = tonumber(e, 16) .. "." .. tonumber(c, 16) .. "." .. tonumber(b, 16) .. "." .. tonumber(a, 16) end
+        if ifn and (want_wan == "" or want_wan == ifn) and not wan_pick then ow.wan_dev = ifn end
+        break
+      end
+    end
+  end
+end
+function ow.sync_block(blk)
+  if ow.has_nft then
+    os.execute("nft add table inet lookout_block 2>/dev/null; nft add set inet lookout_block blocked_macs '{ type ether_addr; }' 2>/dev/null; nft list chain inet lookout_block forward >/dev/null 2>&1 || { nft add chain inet lookout_block forward '{ type filter hook forward priority -10; policy accept; }'; nft add rule inet lookout_block forward ether saddr @blocked_macs drop; }")
+    os.execute("nft flush set inet lookout_block blocked_macs 2>/dev/null")
+    for mac in pairs(blk) do os.execute("nft add element inet lookout_block blocked_macs '{ " .. mac .. " }' 2>/dev/null") end
+  else
+    local function ipt(args) os.execute("iptables " .. args .. " 2>/dev/null; ip6tables " .. args .. " 2>/dev/null") end
+    ipt("-N NETDASH_BLOCK")
+    os.execute("iptables -C FORWARD -j NETDASH_BLOCK 2>/dev/null || iptables -I FORWARD 1 -j NETDASH_BLOCK")
+    os.execute("ip6tables -C FORWARD -j NETDASH_BLOCK 2>/dev/null || ip6tables -I FORWARD 1 -j NETDASH_BLOCK")
+    ipt("-F NETDASH_BLOCK")
+    for mac in pairs(blk) do ipt("-A NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP") end
+  end
+end
+ow.init(); ow.refresh_net()
+local DNSLOG = ow.dnslog
 
 os.execute("mkdir -p " .. RUN .. " " .. DATA)
 
@@ -144,10 +252,11 @@ local REBOOTS = {
 }
 local function crashinfo()
   local d = readf("/sys/fs/pstore/dmesg-ramoops-0")
-  if not d or not d:find("Kernel panic") and not d:find("Internal error") then return nil end
+  if not d or (not d:find("Kernel panic") and not d:find("Internal error") and not d:find("Unable to handle")) then return nil end
   local fn, mod = d:match("pc : ([%w_%.]+)%+0x%x+/0x%x+ %[([%w_]+)%]")
   fn = fn or d:match("pc : ([%w_%.]+)")
-  local where = mod == "rtk_wifi6" and "the Wi-Fi driver (rtk_wifi6)" or mod and ("the " .. mod .. " module") or "the kernel"
+  local where = (mod == "ath11k" or mod == "ath11k_pci" or mod == "ath11k_ahb" or mod == "mt76" or mod == "rtk_wifi6")
+    and ("the Wi-Fi driver (" .. mod .. ")") or mod and ("the " .. mod .. " module") or "the kernel"
   return string.format(" Kernel crash in %s%s.", where, fn and (", function " .. fn) or "")
 end
 -- Crash archive: every new kernel crash dump (pstore keeps only the latest) is copied to
@@ -235,14 +344,7 @@ local function reboot_events()
 end
 
 -- Re-apply blocks after a reboot.
-local function ipt(args) os.execute("iptables " .. args .. " 2>/dev/null; ip6tables " .. args .. " 2>/dev/null") end
-if not ONESHOT then
-  ipt("-N NETDASH_BLOCK")
-  os.execute("iptables -C FORWARD -j NETDASH_BLOCK 2>/dev/null || iptables -I FORWARD 1 -j NETDASH_BLOCK")
-  os.execute("ip6tables -C FORWARD -j NETDASH_BLOCK 2>/dev/null || ip6tables -I FORWARD 1 -j NETDASH_BLOCK")
-  ipt("-F NETDASH_BLOCK")
-  for mac in pairs(blocked) do ipt("-A NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP") end
-end
+if not ONESHOT then ow.sync_block(blocked) end
 
 ---------------------------------------------------------------- readers
 local function netdev()
@@ -283,25 +385,38 @@ end
 local function arp()
   local mac2ip, ip2mac = {}, {}
   for line in (readf("/proc/net/arp") or ""):gmatch("[^\n]+") do
-    local ip, flags, mac, dev = line:match("^(%S+)%s+%S+%s+(%S+)%s+(%S+)%s+%S+%s+(%S+)")
-    if ip and dev == "br0" and mac ~= "00:00:00:00:00:00" and ip:match(LAN4) then
-      mac2ip[mac] = ip; ip2mac[ip] = mac
+    local ip, _, mac, dev = line:match("^(%S+)%s+%S+%s+(%S+)%s+(%S+)%s+%S+%s+(%S+)")
+    if ip and mac ~= "00:00:00:00:00:00" and (dev == ow.lan_dev or dev ~= ow.wan_dev) and ow.in_lan(ip) then
+      mac = mac:lower(); mac2ip[mac] = ip; ip2mac[ip] = mac
     end
   end
   return mac2ip, ip2mac
 end
 
 local function radios()
-  local r = {}
-  for _, ifn in ipairs({ "wlan0", "wlan1" }) do
-    local o = sh("iw dev " .. ifn .. " info")
-    local ch, mhz, w = o:match("channel (%d+) %((%d+) MHz%), width: (%d+)")
-    if ch then
-      r[#r + 1] = { ifname = ifn, ssid = o:match("ssid ([^\n]+)") or "", channel = tonumber(ch),
-                    band = tonumber(mhz) > 4000 and 5 or 2.4, width = tonumber(w),
-                    txpower = tonumber(o:match("txpower ([%d%.]+)")) }
+  local r, cur = {}, nil
+  local function flush()
+    if not cur or cur.ty ~= "AP" or not cur.ch then return end
+    r[#r + 1] = { ifname = cur.ifn, ssid = cur.ssid or "", channel = cur.ch,
+                  band = cur.mhz > 4000 and 5 or 2.4, width = cur.w or 20, txpower = cur.txp }
+  end
+  for line in sh("iw dev"):gmatch("[^\n]+") do
+    local ifn = line:match("^%s*Interface%s+(%S+)")
+    if ifn then
+      flush(); cur = { ifn = ifn }
+    elseif cur then
+      local ty = line:match("^%s*type%s+(%S+)")
+      if ty then cur.ty = ty end
+      local ss = line:match("^%s*ssid%s+(.+)$")
+      if ss then cur.ssid = ss end
+      local ch, mhz, w = line:match("^%s*channel%s+(%d+)%s+%((%d+)%s+MHz%),%s*width:%s*(%d+)")
+      if not ch then ch, mhz = line:match("^%s*channel%s+(%d+)%s+%((%d+)%s+MHz%)") end
+      if ch then cur.ch, cur.mhz, cur.w = tonumber(ch), tonumber(mhz), tonumber(w) end
+      local txp = line:match("^%s*txpower%s+([%d%.]+)")
+      if txp then cur.txp = tonumber(txp) end
     end
   end
+  flush()
   return r
 end
 
@@ -635,8 +750,8 @@ local function ctscan(v6map)
     local proto = line:match("^%S+%s+%d+%s+(%a+)")
     local src, dst = line:match("src=(%S+) dst=(%S+)")
     if src then
-      local dev = src:match(LAN4) and src or v6map[src]
-      if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= "192.168.1.1" then
+      local dev = ow.in_lan(src) and src or v6map[src]
+      if dev and not ow.in_lan(dst) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= ow.lan_ip then
         local dport = line:match("dport=(%d+)")
         local b1, b2 = line:match("bytes=(%d+).-bytes=(%d+)")
         local bytes = (tonumber(b1) or 0) + (tonumber(b2) or 0)
@@ -684,7 +799,6 @@ end
 local prev = { t = now() }
 local rad, ip2name, v6map, mac2ip, ip2mac = {}, {}, {}, {}, {}
 local lat = {}
-local isp_peer = (sh("ifconfig " .. WAN)):match("P%-t%-P:(%S+)")
 local live = { spark = {}, devspark = {}, sigwarn = {}, heavy = {}, present = {}, lastip = {}, retry = {} }
 local tickn = 0
 local sync_state = { on = false }
@@ -904,7 +1018,7 @@ end
 --   4. else unplaced: "?N" nearby, unconfirmed (m < 90); "?A" abroad, country unknown
 -- No reply at all: registry for ordinary networks, "?U" for CDNs. Not measured yet: registry
 -- for ordinary networks, "?M" for CDNs. Approach after RIPE IPmap, CBG and HLOC.
-insq.home, insq.pr, insq.pb, insq.npb, insq.cq = os.getenv("ND_HOME_CC") or "IN", {}, {}, 0, {}
+insq.home, insq.isp_org, insq.pr, insq.pb, insq.npb, insq.cq = os.getenv("ND_HOME_CC") or ow.uci("lookout.main.home_cc"):match("%u%u") or "IN", ow.isp_org, {}, {}, 0, {}
 insq.cdn = { Google = 1, Cloudflare = 1, Akamai = 1, Fastly = 1, Meta = 1, Apple = 1, Edgio = 1, CDN77 = 1, Bunny = 1 }
 insq.hdr = { Cloudflare = 1, Amazon = 1, Fastly = 1 }
 insq.near = { NP = 1, PK = 1, BD = 1, BT = 1 }
@@ -1091,7 +1205,7 @@ function insx.wfix(G)
   for pf, w in pairs(W) do
     local e = insq.pr[pf]
     if e and e.cc then
-      local cc, b, air = e.cc, w.b or 0, w.o == "Airtel" and e.cc == insq.home
+      local cc, b, air = e.cc, w.b or 0, w.o == insq.isp_org and e.cc == insq.home
       mv(G.c, "?M", G.c, cc, b); mv(G.sr, "wait", G.sr, e.src, b)
       if air then G.ai = (G.ai or 0) + b end
       for mac, v in pairs(w.d or {}) do local dg = G.dg[mac]
@@ -1133,7 +1247,7 @@ function insx.geostep(t)
             tp[pf] = (tp[pf] or 0) + share; if not tx[pf] or x[3] then tx[pf] = x end
             add(G.sr, src, share); add(N.sr, src, share)
             if src == "wait" then insx.wadd(G, pf, og, mac, x[3], share) end
-            if og == "Airtel" and cc == insq.home then add(G, "ai", share); add(N, "ai", share); add(dg, "ai", share); add(ng2, "ai", share) end
+            if og == insq.isp_org and cc == insq.home then add(G, "ai", share); add(N, "ai", share); add(dg, "ai", share); add(ng2, "ai", share) end
             og = og ~= "" and og or "~"
             add(G.c, cc, share); add(G.o, og, share); add(dg.c, cc, share); add(dg.o, og, share)
             add(N.c, cc, share); add(N.o, og, share); add(ng2.c, cc, share); add(ng2.o, og, share)
@@ -1194,8 +1308,8 @@ function insx.save(t, live_, force)
   if force or t - insq.saved_d >= 1800 then writef(insq.fd, jsonc.stringify(INS)); insq.saved_d = t end
 end
 function insx.tick(t, nd)
-  -- the PPP interface disappears when the line drops (only trusted once it has been seen)
-  if nd[WAN] then insq.wanseen = true elseif insq.wanseen and not INS.down then INS.down = { math.floor(t), "drop", "line" } end
+  -- the WAN interface disappears when the line drops (only trusted once it has been seen)
+  if nd[ow.wan_dev] then insq.wanseen = true elseif insq.wanseen and not INS.down then INS.down = { math.floor(t), "drop", "line" } end
   local d = insx.day(t); d.rx, d.tx = P.today.rx, P.today.tx
   if not ONESHOT and t - insq.hb >= 120 then writef(insq.hbf, tostring(os.time())); insq.hb = t end
 end
@@ -1295,7 +1409,7 @@ end
 local function mdns_tick(t)
   if not mdns.sock then
     local s = nixio.socket("inet", "dgram")
-    if not s or not s:bind("192.168.1.1", 0) then mdns.last = t; return end
+    if not s or not s:bind(ow.lan_ip, 0) then mdns.last = t; return end
     s:setblocking(false); mdns.sock = s
   end
   for _ = 1, 60 do
@@ -1344,9 +1458,9 @@ local function bb_kmsg()
     local rec = BB.kfd:read(4096)
     if not rec or rec == "" then break end
     local msg = rec:match(";([^\n]*)") or rec
-    if (msg:find("RTW") or msg:find("anic") or msg:find("Oops")) and not msg:find("OM carried") and not msg:find("sitesurvey") and not msg:find("setmib") then
+    if (msg:find("ath11k") or msg:find("mt76") or msg:find("mac80211") or msg:find("RTW") or msg:find("anic") or msg:find("Oops") or msg:find("BUG:")) and not msg:find("OM carried") and not msg:find("sitesurvey") and not msg:find("setmib") then
       ring(BB.klog, { math.floor(now()), msg:sub(1, 200) }, 80)
-      if msg:find("Disassoc") or msg:find("DeAuth") or msg:find("Keep alive") then BB.dirty = true end
+      if msg:find("Disassoc") or msg:find("DeAuth") or msg:find("DISCONNECTED") or msg:find("Keep alive") then BB.dirty = true end
     end
   end
 end
@@ -1386,7 +1500,7 @@ local function devices_step(t, dt, st)
     bbs[#bbs + 1] = { mac, s.band, s.sig or 0, s.inactive or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
     local ip = mac2ip[mac]
     local hn = ip and ip2name[ip]
-    if hn and (hn:match("^Unknown_") or hn == "wlan0" or hn == "wlan1") then hn = nil end
+    if hn and (hn:match("^Unknown_") or hn:match("^phy%d") or hn == "wlan0" or hn == "wlan1") then hn = nil end
     local mm = minute.dev[mac] or { d = 0, u = 0 }; minute.dev[mac] = mm
     mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = s.sig
     if (down + up) / 8 > 2000 then mm.a = (mm.a or 0) + dt end  -- seconds with real traffic
@@ -1540,7 +1654,7 @@ local function sys_step(st, ctot, cidle, mt, ma)
   local ncl = 0; for _ in pairs(st) do ncl = ncl + 1 end; minute.clients = math.max(minute.clients, ncl)
   ring(sys.cpuh, r1(cpu_pct), 60); ring(sys.memh, mt > 0 and r1((mt - ma) / mt * 100) or 0, 60)
   if tickn % 30 == 1 then
-    sys.flash = df(BASE); sys.ramdisk = df("/tmp")
+    sys.flash = df(DATA); sys.ramdisk = df("/tmp")
     sys.self_kb = rss("self"); sys.httpd_kb = rss((readf(RUN .. "/httpd.pid") or ""):match("%d+"))
   end
   if tickn % 150 == 1 then sys.data_kb = dirkb(BASE); sys.tmp_kb = dirkb(RUN) end
@@ -1560,72 +1674,50 @@ local function tail_step(t, devs)
   end
 end
 
--- SSH guard: keeps root SSH on the LAN reachable.
--- Every 60 s: is anything listening on TCP 22? (a /proc read, no processes started)
--- At startup, every 30 min, and whenever port 22 is down: ask the settings service whether
--- SSH is enabled on the LAN. If something turned it off, turn it back on. If the setting is on
--- but nothing has listened on 22 for two checks in a row, start dropbear with the firmware's
--- own arguments. Also logs firmware changes, since new firmware could close the unlock.
-local SSHG = { last = -1e9, rdm = -1e9, down = 0 }
-local SSHKEY, SSHBAK = "/tmp/app/ssh.rsa", DATA .. "/ssh.rsa.bak"
-local SSHOBJ = "InternetGatewayDevice.X_5067F0_RemoteMGMT.SSH"
-local function ssh_listening()
+-- SSH guard: monitors Dropbear SSH on OpenWrt and tracks firmware changes.
+-- Every 60 s: checks /proc/net/tcp{,6} for the configured Dropbear port.
+-- If Dropbear is enabled in OpenWrt UCI but stopped listening for 2 checks,
+-- restarts /etc/init.d/dropbear. Set lookout.main.ssh_guard=0 (or ND_SSH_GUARD=0) to disable auto-restart.
+local SSHG = { last = -1e9, uci = -1e9, down = 0 }
+local function port_listening(port)
+  local hex = string.format("%04X", tonumber(port) or 22)
   for _, f in ipairs({ "/proc/net/tcp", "/proc/net/tcp6" }) do
     for line in (readf(f) or ""):gmatch("[^\n]+") do
-      if line:match("^%s*%d+: %x+:0016 %x+:%x+ 0A ") then return true end
+      if line:match("^%s*%d+: %x+:" .. hex .. " %x+:%x+ 0A ") then return true end
     end
   end
   return false
 end
-local function ccc(body, bg)
-  local f = RUN .. "/guard.ccc"
-  writef(f, "RDMNAME config;\nREQUEST;\n" .. body .. "\nSEND;\n")
-  if bg then os.execute("(ccctest -f " .. f .. "; rm -f " .. f .. ") </dev/null >/dev/null 2>&1 &"); return {} end
-  local p = io.popen("ccctest -f " .. f .. " 2>&1"); local out = p and p:read("*a") or ""; if p then p:close() end; os.remove(f)
-  local r = {}
-  for blk in (out .. "\n\n"):gmatch("(.-)\n%s*\n") do
-    local k, v = blk:match("GET (%S+): success"), blk:match("\n%s*Value=([^\n]*)")
-    if k and v then r[k] = v end
-  end
-  return r
-end
 local function ssh_guard(t)
   if t - SSHG.last < 60 then return end
   SSHG.last = t
-  local up = ssh_listening()
+  local port = tonumber(ow.uci("dropbear.@dropbear[0].Port")) or 22
+  local up = port_listening(port)
   SSHG.down = up and 0 or SSHG.down + 1
   local g = sys.ssh or {}
-  g.listening, g.checked = up, math.floor(t)
+  g.listening, g.checked, g.port = up, math.floor(t), port
   sys.ssh = g
-  if up and t - SSHG.rdm < 1800 then return end
-  SSHG.rdm = t
-  local r = ccc("SEL InternetGatewayDevice.DeviceInfo;\nGET SoftwareVersion;\nSEL " .. SSHOBJ .. ";\nGET Type;\nGET Interface;\nGET Port;")
-  if not r.Interface then return end  -- settings service didn't answer; try again next time
-  g.iface, g.type, g.port = r.Interface, r.Type, tonumber((r.Port or ""):match("%((%d+)%)") or r.Port)
+  if up and t - SSHG.uci < 1800 then return end
+  SSHG.uci = t
+  local iface = ow.uci("dropbear.@dropbear[0].Interface")
+  local en = ow.uci("dropbear.@dropbear[0].enable")
+  local init_en = os.execute("/etc/init.d/dropbear enabled >/dev/null 2>&1")
+  local enabled = (en ~= "0") and (init_en == 0 or init_en == true)
+  g.iface = iface ~= "" and iface or "LAN"
+  g.sw = ow.fw
   local changed = false
-  -- firmware: version string plus kernel build, so a same-name rebuild is caught too
-  local fw = (r.SoftwareVersion or "?") .. " / " .. ((readf("/proc/version") or ""):match("#%d+ (.-)%s*$") or "?")
-  g.sw = r.SoftwareVersion
+  local fw = (ow.fw or "OpenWrt") .. " / " .. ((readf("/proc/version") or ""):match("#%d+ (.-)%s*$") or "?")
   if P.fw and P.fw ~= fw then
-    event("router", "fw", "Router firmware changed: " .. P.fw .. " -> " .. fw .. ". Check SSH and the unlock still work."); changed = true
+    event("router", "fw", "Router firmware changed: " .. P.fw .. " -> " .. fw .. "."); changed = true
   end
   if P.fw ~= fw then P.fw = fw; changed = true end
-  if r.Interface ~= "LAN" or (r.Type and r.Type ~= "all") then
-    ccc("SEL " .. SSHOBJ .. ";\nSET Interface string LAN;\nSET Type string all;\nSAVE;", true)
-    event("router", "ssh", "SSH was switched off (setting was \"" .. r.Interface .. "\"). lookout switched it back on for the LAN.")
-    changed = true
-  elseif SSHG.down >= 2 then
-    -- setting is on but dropbear is gone: start it like the firmware does
-    local fs = require "nixio.fs"
-    if not fs.stat(SSHKEY) and fs.stat(SSHBAK) then os.execute("cp -p " .. SSHBAK .. " " .. SSHKEY .. "; chmod 600 " .. SSHKEY) end
-    os.execute("/usr/sbin/dropbear -r /var/app/ssh.rsa" .. (fs.stat(SSHKEY) and "" or " -R") .. " -p 22 -P /var/run/dropbear.pid </dev/null >/dev/null 2>&1")
-    event("router", "ssh", "SSH server was not running. lookout restarted it.")
-    SSHG.down, SSHG.rdm, changed = 0, -1e9, true
+  local guard_on = (os.getenv("ND_SSH_GUARD") or ow.uci("lookout.main.ssh_guard")) ~= "0"
+  if guard_on and enabled and SSHG.down >= 2 then
+    os.execute("/etc/init.d/dropbear start </dev/null >/dev/null 2>&1")
+    event("router", "ssh", "SSH server (dropbear) was not running. lookout restarted it.")
+    SSHG.down, SSHG.uci, changed = 0, -1e9, true
   end
-  -- spare copy of the SSH host key, so a deleted key file doesn't change the fingerprint
-  local key = readf(SSHKEY)
-  if key and #key > 100 and readf(SSHBAK) ~= key then writef(SSHBAK, key); os.execute("chmod 600 " .. SSHBAK) end
-  g.ok = r.Interface == "LAN" and (up or SSHG.down == 0)
+  g.ok = up or SSHG.down == 0
   if changed then writef(DATA .. "/hist.json", jsonc.stringify(P)) end
 end
 
@@ -1636,9 +1728,9 @@ local function step()
   tickn = tickn + 1
   today_roll()
 
-  if tickn % 30 == 1 then ip2name, v6map = hosts() end
+  if tickn % 30 == 1 then ip2name, v6map = hosts(); ow.refresh_net() end
   -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
-  if tickn % 30 == 1 or #rad == 0 or (#rad < 2 and tickn % 3 == 0) then rad = radios(); isp_peer = isp_peer or (sh("ifconfig " .. WAN)):match("P%-t%-P:(%S+)") end
+  if tickn % 30 == 1 or #rad == 0 or (#rad < 2 and tickn % 3 == 0) then rad = radios() end
   mac2ip, ip2mac = arp(); ip2mac_g = ip2mac
   local v6dev = {}
   for v6, n in pairs(v6map) do for ip, n4 in pairs(ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
@@ -1649,8 +1741,9 @@ local function step()
   local mt, ma = meminfo()
 
   -- WAN + Wi-Fi totals
-  local wan = nd[WAN] or { rx = 0, tx = 0 }
-  local wl = (nd.wlan0 and nd.wlan0.tx or 0) + (nd.wlan1 and nd.wlan1.tx or 0)
+  local wan = nd[ow.wan_dev] or { rx = 0, tx = 0 }
+  local wl = 0
+  for _, r in ipairs(rad) do if nd[r.ifname] then wl = wl + (nd[r.ifname].tx or 0) end end
   local drx, dtx, dwl = 0, 0, 0
   if prev.wan and dt > 0 then
     drx = math.max(0, wan.rx - prev.wan.rx); dtx = math.max(0, wan.tx - prev.wan.tx); dwl = math.max(0, wl - (prev.wl or wl))
@@ -1674,7 +1767,7 @@ local function step()
     lastct = t
     -- phones, Macs and TVs use several rotating IPv6 addresses that aren't in /etc/hosts;
     -- the neighbour table maps each one to a MAC, and the MAC to the device's IPv4 address
-    for line in sh("ip -6 neigh show dev br0"):gmatch("[^\n]+") do
+    for line in sh("ip -6 neigh show dev " .. ow.lan_dev):gmatch("[^\n]+") do
       local a, m = line:match("^(%S+) .-lladdr (%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
       if a and mac2ip[m:lower()] then v6dev[full6(a)] = mac2ip[m:lower()] end
     end
@@ -1686,7 +1779,7 @@ local function step()
   if tickn % 3 == 1 then adblock_tick(t) end
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
   if t - lastping >= insx.pingevery(live_) then lastping = t
-    lat.cf = ping("1.1.1.1"); lat.g = ping("8.8.8.8"); if isp_peer then lat.isp = ping(isp_peer) end
+    lat.cf = ping("1.1.1.1"); lat.g = ping("8.8.8.8"); if ow.wan_peer then lat.isp = ping(ow.wan_peer) end
     insx.ping(t, lat.cf, lat.g, lat.isp)
   end
 
@@ -1699,12 +1792,12 @@ local function step()
   if live_ then
   local state = {
     v = 1, ts = math.floor(t),
-    router = { model = "AOT5222ZY", fw = sys.ssh and sys.ssh.sw or "OpenWrt 22.03", ssh = sys.ssh, soc = "Realtek RTL9607F", uptime = math.floor(up_s),
+    router = { model = ow.model, fw = ow.fw, ssh = sys.ssh, soc = ow.soc, uptime = math.floor(up_s),
                cpu = r1(cpu_pct), mem_total = mt, mem_avail = ma, load = (readf("/proc/loadavg") or ""):match("^(%S+)"),
-               conntrack = ct.count, conntrack_max = ct.max, lan_ip = "192.168.1.1",
+               conntrack = ct.count, conntrack_max = ct.max, lan_ip = ow.lan_ip, lan_if = ow.lan_dev, port = ow.port,
                cpu_hist = sys.cpuh, mem_hist = sys.memh, flash = sys.flash, ramdisk = sys.ramdisk,
                nd = { collector_kb = sys.self_kb, httpd_kb = sys.httpd_kb, data_kb = sys.data_kb, tmp_kb = sys.tmp_kb } },
-    wan = { ifname = WAN, ip = (sh("ifconfig " .. WAN)):match("inet addr:(%S+)"), peer = isp_peer,
+    wan = { ifname = ow.wan_dev, ip = ow.wan_ip, peer = ow.wan_peer, isp = ow.isp_name, isp_org = ow.isp_org,
             down = math.floor(down_bps), up = math.floor(up_bps), today_rx = P.today.rx, today_tx = P.today.tx,
             spark = live.spark, lat = lat },
     radios = rad,
@@ -1712,7 +1805,7 @@ local function step()
     devices = devs, offline = offline,
     retry = { ["5"] = retryhist[5], ["2.4"] = retryhist[2.4] },
     dns = { today = P.today.dns, cached = P.today.cached, fwd = P.today.fwd, fail = P.today.fail, apps = apps,
-            logging = io.open(DNSLOG, "r") ~= nil },
+            logging = io.open(DNSLOG, "r") ~= nil, adguard = (sh("pidof AdGuardHome") ~= "") },
     feed = ct.feed,
     sync = sync_state,
     adblock = ab,

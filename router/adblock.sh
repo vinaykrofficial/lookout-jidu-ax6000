@@ -5,7 +5,7 @@
 # dnsmasq reads $ACT through addn-hosts and re-reads it on SIGHUP, so turning
 # it on/off or updating never restarts DNS (a reload is ~1 s of dnsmasq CPU).
 # usage: adblock.sh on | off | apply | update
-B=${ND_BASE:-/tmp/app/netdash}; D=$B/data; R=${ND_RUN:-/tmp/netdash}
+B=${ND_BASE:-/usr/share/lookout}; D=${ND_DATA:-/etc/lookout/data}; R=${ND_RUN:-/tmp/lookout}
 URL=https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
 LIST=$D/adblock.list     # last good download, one domain per line (flash)
 ALLOW=$D/adblock.allow   # domains you unblocked, one per line
@@ -19,6 +19,27 @@ st() {  # st <busy 0|1> <message>
     "$(cat $D/adblock.updated 2>/dev/null)" "$1" "$2" > $ST.tmp && mv -f $ST.tmp $ST
 }
 hup() { [ -n "$ND_NOHUP" ] && return; for p in $(pidof dnsmasq); do kill -HUP $p; done; }
+ensure_uci() {
+  command -v uci >/dev/null 2>&1 || return 0
+  uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1 || return 0
+  if ! uci -q get dhcp.@dnsmasq[0].addnhosts | grep -Fq "$ACT"; then
+    uci add_list dhcp.@dnsmasq[0].addnhosts="$ACT"
+    uci commit dhcp
+    /etc/init.d/dnsmasq reload 2>/dev/null || true
+  fi
+}
+fetch_list() {
+  if command -v uclient-fetch >/dev/null 2>&1; then
+    uclient-fetch -q -T 60 -O "$1" "$2" 2>/dev/null && return 0
+  fi
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout 20 -m 60 -o "$1" "$2" 2>/dev/null && return 0
+  fi
+  if command -v wget >/dev/null 2>&1; then
+    wget -q -T 60 -O "$1" "$2" 2>/dev/null && return 0
+  fi
+  return 1
+}
 
 apply() {
   if [ -f $D/adblock.on ] && [ -s $LIST ]; then
@@ -38,7 +59,7 @@ update() {
   if [ -f $LOCK ] && kill -0 "$(cat $LOCK)" 2>/dev/null; then return; fi
   echo $$ > $LOCK
   st 1 ""
-  if uclient-fetch -q -T 60 -O $R/adblock.dl "$URL" 2>/dev/null; then
+  if fetch_list "$R/adblock.dl" "$URL"; then
     sed -nE 's/^0\.0\.0\.0[[:space:]]+([A-Za-z0-9][A-Za-z0-9._-]*)[[:space:]]*(#.*)?\r?$/\1/p' $R/adblock.dl |
       grep -v '^0\.0\.0\.0$' | tr 'A-Z' 'a-z' > $R/adblock.new
     if [ "$(wc -l < $R/adblock.new)" -gt 10000 ]; then
@@ -52,7 +73,7 @@ update() {
 }
 
 case "$1" in
-  on)  touch $D/adblock.on; if [ -s $LIST ]; then apply ""; else update; fi ;;
+  on)  touch $D/adblock.on; ensure_uci; if [ -s $LIST ]; then apply ""; else update; fi ;;
   off) rm -f $D/adblock.on; apply "" ;;
   apply) apply "" ;;
   update) update ;;

@@ -105,8 +105,8 @@ def ins(nd=None, skip=0):
                    {'d': 'api.github.com', 'a': 'GitHub', 's': 60, 'cc': 'IN', 'h': 'regl', 'ms': 36, 'o': 'Microsoft'}]
     return {'v': 1, 'days': days, 'out': out, 'now': now_}
 # where each app's data goes in the mock: [(country, owner, share)]; '~' = owner not in the curated list
-GEOAPP = {'YouTube': [('IN', 'Airtel', .55), ('IN', 'Google', .4), ('SG', 'Google', .05)], 'Netflix': [('IN', 'Airtel', .8), ('IN', 'Netflix', .2)],
-          'JioHotstar': [('IN', 'Akamai', .7), ('IN', 'Airtel', .3)], 'Steam': [('IN', 'Valve', .3), ('SG', 'Valve', .5), ('US', 'Akamai', .2)],
+GEOAPP = {'YouTube': [('IN', 'Jio', .55), ('IN', 'Google', .4), ('SG', 'Google', .05)], 'Netflix': [('IN', 'Jio', .8), ('IN', 'Netflix', .2)],
+          'JioHotstar': [('IN', 'Akamai', .7), ('IN', 'Jio', .3)], 'Steam': [('IN', 'Valve', .3), ('SG', 'Valve', .5), ('US', 'Akamai', .2)],
           'Riot Games': [('SG', 'Riot Games', .7), ('IN', 'Amazon', .3)], 'Discord': [('IN', 'Cloudflare', .5), ('US', 'Google', .5)],
           'GitHub': [('US', 'GitHub', .4), ('US', 'Fastly', .3), ('US', 'Cloudflare', .3)], 'Claude': [('US', 'Google', .7), ('US', 'Cloudflare', .3)], 'T3 Code': [('US', 'Amazon', .6), ('DE', 'Hetzner', .4)],
           'Spotify': [('NL', 'Google', .5), ('IN', 'Fastly', .5)], 'Slack': [('IN', 'Amazon', .5), ('US', 'Amazon', .5)], 'Instagram': [('IN', 'Meta', .6), ('SG', 'Meta', .4)],
@@ -122,7 +122,7 @@ def geomock(r, dev):
                 for d in (g, dg): d['c'][cc] = d['c'].get(cc, 0) + b; d['o'][o] = d['o'].get(o, 0) + b
                 src = 'hdr' if o in ('Cloudflare', 'Fastly') else 'rdns' if o in ('Google', 'Meta') and cc != 'IN' else 'wait' if cc[0] == '?' else 'regl' if cc != 'IN' else 'lat'
                 g['sr'][src] = g['sr'].get(src, 0) + b
-                if o == 'Airtel' and cc == 'IN': g['ai'] += b; dg['ai'] = dg.get('ai', 0) + b
+                if o == 'Jio' and cc == 'IN': g['ai'] += b; dg['ai'] = dg.get('ai', 0) + b
                 ca = g['ca'].setdefault(cc, {}); ca[a] = ca.get(a, 0) + b
     return g
 # Wi-Fi coverage: the phone "walks" between rooms; MOCK_WIFI=none pretends the page is opened remotely
@@ -156,8 +156,13 @@ def state():
     s['router']['flash'] = {'total': 169532, 'used': 19560, 'free': 145136}
     s['router']['ramdisk'] = {'total': 234572, 'used': 16010, 'free': 218562}
     s['router']['nd'] = {'collector_kb': 3420, 'httpd_kb': 1680, 'data_kb': 412, 'tmp_kb': 196}
-    s['router']['ssh'] = {'ok': True, 'listening': True, 'iface': 'LAN', 'type': 'all', 'port': 22, 'sw': 'AOT5222ZY_R_1.3', 'checked': int(t - 40)}
-    s['router']['fw'] = 'AOT5222ZY_R_1.3'
+    s['router']['model'] = 'JioRouter AX6000 JIDU6J11'
+    s['router']['soc'] = 'Qualcomm IPQ9554'
+    s['router']['lan_ip'] = '192.168.2.1'
+    s['router']['ssh'] = {'ok': True, 'listening': True, 'iface': 'LAN', 'port': 22, 'sw': 'OpenWrt SNAPSHOT', 'checked': int(t - 40)}
+    s['router']['fw'] = 'OpenWrt SNAPSHOT'
+    s['wan']['isp'] = 'JioFiber'
+    s['wan']['isp_org'] = 'Jio'
     tot = 0
     apps = {}
     for d in s['devices']:

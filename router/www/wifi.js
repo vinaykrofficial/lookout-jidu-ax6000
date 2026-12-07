@@ -40,7 +40,8 @@ async function measure() {
     await new Promise(r => setTimeout(r, Math.max(0, 1000 - (Date.now() - t))));
   }
   const m = W.meas; W.meas = null;
-  if (!m || m.s.length < 5) { L.toast(m ? "Couldn't measure: the router didn't hear this device. Open lookout over home Wi-Fi at 192.168.1.1:8080." : 'Measurement stopped', 'bad'); return paint(true); }
+  const hostHint = esc(location.host || '192.168.2.1:8080');
+  if (!m || m.s.length < 5) { L.toast(m ? `Couldn't measure: the router didn't hear this device. Open lookout over home Wi-Fi at ${hostHint}.` : 'Measurement stopped', 'bad'); return paint(true); }
   const dp = m.p1 && m.p0 && m.p1[0] - m.p0[0], dr = m.p1 && m.p0 && m.p1[1] - m.p0[1];
   const rt = dp > 20 ? Math.round(Math.max(0, Math.min(100, dr / dp * 100)) * 10) / 10 : null;   // too few packets sent = no retry figure
   try { W.data = await L.api('wifi_save', { room, band: m.band, sig: med(m.s), link: m.tx.length ? med(m.tx) : null, rt, dev: m.dev });
@@ -96,7 +97,7 @@ function paint(force) {
   const live = sta && sta.sig, [k, lb] = live ? st(sta.sig) : ['off', ''];
   const cap = live ? `${W.cur ? `<b>${esc(W.cur)}</b><span class="dt">·</span>` : ''}${si(k, 14).replace('<svg', '<svg style="display:inline-block;vertical-align:-2px;margin-right:4px"')}<b>${lb}</b><span class="dt">·</span>${esc(devName(W.data.mac))} on ${sta.band} GHz${sta.link ? `, ${Math.round(sta.link)} Mbps link` : ''}`
     : W.data.mac ? `This device isn't on the router's Wi-Fi (wired, or joined to another access point). Measure from a phone on home Wi-Fi.`
-    : `The router can't tell which device this is. Open lookout on your phone over home Wi-Fi at <b>192.168.1.1:8080</b>, not through the remote link.`;
+    : `The router can't tell which device this is. Open lookout on your phone over home Wi-Fi at <b>${esc(location.host || '192.168.2.1:8080')}</b>, not through the remote link.`;
   const m = W.meas, prog = m ? m.n / N : 0;
   const R = R0.map(r => ({ n: r.n, a: obj(r.r)['5'] && obj(r.r)['5'].sig ? r.r['5'] : null, b: obj(r.r)['2.4'] && obj(r.r)['2.4'].sig ? r.r['2.4'] : null }));
   const done = R.filter(r => r.a || r.b), good5 = R.filter(r => r.a && r.a.sig >= GOOD).length, n5 = R.filter(r => r.a).length;

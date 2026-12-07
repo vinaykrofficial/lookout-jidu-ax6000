@@ -1,13 +1,55 @@
 #!/usr/bin/lua
--- netdash web handler. busybox tcpsvd runs one copy per connection with the
--- socket on stdin/stdout:  tcpsvd 192.168.1.1 8080 lua httpd.lua
+-- netdash web handler. Runs either under busybox tcpsvd (stdin/stdout) or
+-- standalone via `lua httpd.lua --serve <ip> <port>` using nixio sockets.
 -- Serves www/ as static files and /api/x through api.lua (in-process).
--- The firmware's mini_httpd is patched (vendor routes, referer checks, forced
--- CSP), so netdash doesn't use it.
 local nixio = require "nixio"
 local fs = require "nixio.fs"
-local BASE = os.getenv("ND_BASE") or "/tmp/app/netdash"
+local BASE = os.getenv("ND_BASE") or "/usr/share/lookout"
+local RUN = os.getenv("ND_RUN") or "/tmp/lookout"
 local WWW = BASE .. "/www"
+
+local serve_ip
+if arg and arg[1] == "--serve" then
+  local host = arg[2] or "192.168.2.1"
+  local port = tonumber(arg[3]) or 8080
+  local srv = nixio.socket("inet", "stream")
+  if not srv then io.stderr:write("httpd: socket failed\n"); os.exit(1) end
+  srv:setopt("socket", "reuseaddr", 1)
+  local ok, _, msg = srv:bind(host, port)
+  if not ok then io.stderr:write("httpd: bind " .. host .. ":" .. port .. " failed: " .. tostring(msg) .. "\n"); os.exit(1) end
+  if not srv:listen(16) then io.stderr:write("httpd: listen failed\n"); os.exit(1) end
+  os.execute("mkdir -p " .. RUN)
+  local pf = io.open(RUN .. "/httpd.pid", "w")
+  if pf then pf:write(tostring(nixio.getpid())); pf:close() end
+  local children, nchild = {}, 0
+  local function reap(flags)
+    while true do
+      local p = nixio.waitpid(-1, flags)
+      if not p or p <= 0 then break end
+      if children[p] then children[p] = nil; nchild = nchild - 1 end
+      if flags ~= "nohang" then break end
+    end
+  end
+  while true do
+    reap("nohang")
+    if nchild >= 16 then reap() end
+    local cli, rip = srv:accept()
+    if cli then
+      local pid = nixio.fork()
+      if pid == 0 then
+        srv:close()
+        serve_ip = rip
+        nixio.dup(cli, nixio.stdin)
+        nixio.dup(cli, nixio.stdout)
+        if cli:fileno() > 2 then cli:close() end
+        break
+      elseif pid and pid > 0 then
+        children[pid] = true; nchild = nchild + 1
+      end
+      cli:close()
+    end
+  end
+end
 
 local function send(code, hdrs, body)
   local h = { "HTTP/1.0 " .. code, "Content-Length: " .. #body, "Connection: close",
@@ -50,7 +92,7 @@ end
 
 -- API
 if path == "/api/x" then
-  local env = { REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"] }
+  local env = { REMOTE_ADDR = serve_ip or os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"] }
   local getenv, write = os.getenv, io.write
   os.getenv = function(k) local v = env[k]; if v ~= nil then return v end; return getenv(k) end
   local buf = {}

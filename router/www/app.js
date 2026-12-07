@@ -292,16 +292,16 @@ function drawHero() {
   $('hNum').dataset.tip = 'The middle of the three ping times below, measured from the router every few seconds.';
   put('hCap', `<span>${gl(st)}<b>${st === 'drop' ? 'Internet looks down' : st === 'slow' ? 'Internet is up, but slow to answer' : 'Internet is working'}</b></span>`
     + (crashes.length ? `<span>${gl('drop')}<button class="hlink" data-go="logs" data-lf="crash" data-tip="Last crash ${esc(ago(crashes[0][0]))}, at ${clk(crashes[0][0])}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</button></span>` : ''));
-  const lt = v => num(v) ? Math.round(v) + ' ms' : '—';
-  put('hPings', [['Cloudflare', '1.1.1.1', L.cf], ['Google', '8.8.8.8', L.g], ['Airtel', 'the first Airtel hop', L.isp]].map(([n, to, v]) =>
-    `<span tabindex="0" data-tip="${n}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}" aria-label="${n} ${lt(v)}">${appTile(n, 11, 'mini')}${lt(v)}</span>`).join(''));
+  const lt = v => num(v) ? Math.round(v) + ' ms' : '—', isp = w.isp || 'ISP';
+  put('hPings', [['Cloudflare', '1.1.1.1', L.cf], ['Google', '8.8.8.8', L.g], [isp, 'the first ISP / gateway hop', L.isp]].map(([n, to, v]) =>
+    `<span tabindex="0" data-tip="${esc(n)}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}" aria-label="${esc(n)} ${lt(v)}">${appTile(n, 11, 'mini')}${lt(v)}</span>`).join(''));
   put('hDn', mbps(w.down || 0)); put('hUp', mbps(w.up || 0));
   sparkInto($('hSpark'), sp);
   $('hSpark').dataset.tip = sp.length > 1 ? `Download over the last ${sp.length} samples, peak ${Math.max(...sp).toFixed(1)} Mbps` : '';
   const c = r.conntrack;
   put('hKv', `<div tabindex="0" data-tip="Since midnight: ↓ ${bytes(w.today_rx || 0)} ↑ ${bytes(w.today_tx || 0)}"><span class="k">Data used today</span><span class="v">${bytes((w.today_rx || 0) + (w.today_tx || 0))}</span></div>
     <div><span class="k">Online</span><span class="v">${plural(D.devices.length, 'device')}${num(c) ? `, ${c >= 1e4 ? (c / 1e3).toFixed(1) + 'k' : c.toLocaleString()} connections` : ''}</span></div>
-    <div><span class="k">${appTile('Airtel', 11, 'mini')}Airtel Fiber</span><span class="v"><a href="https://speed.cloudflare.com/" target="_blank" rel="noopener">Speed test ↗</a></span></div>
+    <div><span class="k">${appTile(isp, 11, 'mini')}${esc(isp)}</span><span class="v"><a href="https://speed.cloudflare.com/" target="_blank" rel="noopener">Speed test ↗</a></span></div>
     <div><span class="k">WAN IP</span><span class="v sen">${esc(w.ip || '—')}</span></div>
     <div><span class="k">Gateway IP</span><span class="v sen">${esc(r.lan_ip || '—')}</span></div>`);
   put('hFoot', [r.fw, r.soc].filter(Boolean).map(esc).join(' · '));
@@ -595,7 +595,7 @@ function drawDetail() {
       <div class="wire"></div>
       ${hop(svgI('gw'), esc(D.router.model || 'Router'), esc(D.router.lan_ip || ''))}
       <div class="wire"><span>${D.wan.lat && D.wan.lat.isp ? Math.round(D.wan.lat.isp) + ' ms' : ''}</span></div>
-      ${hop(brandSvg('airtel', 20), 'Airtel Fiber', esc(D.wan.ip || ''))}
+      ${hop(svgI('globe'), esc(D.wan.isp || 'ISP'), esc(D.wan.ip || ''))}
     </div>
     ${usingNow(d)}
     <div class="card">
@@ -651,7 +651,7 @@ function drawTopo() {
     return top + BUS + Math.ceil(n / cols) * (NH + RG);
   };
   groups.forEach(g => g.bps = g.list.reduce((s, d) => s + d._t, 0));
-  const isp = brandSvg('airtel', 20).replace('<img', '<image').replace(/class="bimg"|alt=""/g, '').replace('src=', 'href=');
+  const ispName = D.wan.isp || 'ISP', isp = gsvg(ICON.globe);
   const rsub = g => g.r ? `Ch. ${g.r.channel}, ${g.r.width} MHz, ${g.list.length} online` : `${g.list.length} online`;
   const GAP = 26, unit = NW + G, maxCols = Math.floor((cw - G / 2 - GAP * (groups.length - 1)) / unit);
   let hgt;
@@ -664,7 +664,7 @@ function drawTopo() {
     }
     const total = groups.reduce((s, g) => s + g.cols * unit, 0) + GAP * (groups.length - 1), TW = 196, cx = Math.round(cw / 2);
     let bx = Math.max(0, Math.round((cw - total - G / 2) / 2));
-    out += node(cx - TW / 2, 1, TW, 'Airtel Fiber', D.wan.ip || '', isp) + node(cx - TW / 2, NH + 29, TW, D.router.model || 'Router', `${D.router.lan_ip || ''}, ${D.devices.length} online`, gsvg(ICON.gw));
+    out += node(cx - TW / 2, 1, TW, ispName, D.wan.ip || '', isp) + node(cx - TW / 2, NH + 29, TW, D.router.model || 'Router', `${D.router.lan_ip || ''}, ${D.devices.length} online`, gsvg(ICON.gw));
     link(`M${cx} ${NH + 1} V${NH + 29}`, (D.wan.down || 0) + (D.wan.up || 0), 'f5');
     const gy = 2 * NH + 29, ry = gy + 52; hgt = ry + NH;
     groups.forEach(g => { const rcx = Math.round(bx + G + (g.cols * unit - G) / 2), my = (gy + ry) / 2;
@@ -675,7 +675,7 @@ function drawTopo() {
     // narrow: an indented tree, one level per step
     let cols = Math.max(1, Math.floor((cw - G) / unit));
     if (cols === 1) NW = Math.max(120, Math.min(300, cw - 2 * G));
-    out += node(0, 1, NW, 'Airtel Fiber', D.wan.ip || '', isp) + node(0, NH + RG + 9, NW, D.router.model || 'Router', `${D.router.lan_ip || ''}, ${D.devices.length} online`, gsvg(ICON.gw));
+    out += node(0, 1, NW, ispName, D.wan.ip || '', isp) + node(0, NH + RG + 9, NW, D.router.model || 'Router', `${D.router.lan_ip || ''}, ${D.devices.length} online`, gsvg(ICON.gw));
     link(`M${G} ${NH + 1} V${NH + RG + 9}`, (D.wan.down || 0) + (D.wan.up || 0), 'f5');
     let y = 2 * NH + RG + 9, prev = y; hgt = y + RG;
     groups.forEach((g, i) => { const top = (i ? hgt : y + RG), yc = top + NH / 2;
@@ -902,15 +902,15 @@ async function drawDays() {
   show(plural(devs.length, 'device'), dayPick === days[0] ? 'Today updates every 30 minutes. The router keeps the last 30 days.' : 'The router keeps the last 30 days.', sum, rows);
 }
 const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
-  ? (g.iface && g.iface !== 'LAN' ? `Switched off (${g.iface}). lookout is switching it back on.` : 'Not answering on port 22. lookout restarts it after 2 minutes.')
-  : `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}. Checked ${ago(g.checked)}.`;
+  ? `Not answering on port ${g.port || 22}. lookout restarts Dropbear if enabled.`
+  : `On for ${g.iface || 'LAN'}, port ${g.port || 22}${g.listening ? ', answering' : ''}. Checked ${ago(g.checked)}.`;
 const S_RES = [['Processor', 'Load average. Above the number of cores means work is queueing.'], ['Memory used'], ['Flash storage'], ['RAM disk', 'Temporary storage held in memory. It is wiped when the router reboots.'], ['Connections tracked']];
 function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); }
 function drawSettings() {
   drawAdSettings(); drawTheme();
   const r = D.router, g = r.ssh, down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.dns && D.dns.logging;
-  const ssh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
-    : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
+  const ssh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', 'Not answering', '']
+    : ['ok', `On for ${g.iface || 'LAN'}, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
   put('sKv', sRow('Model', `<span>${esc(r.model)}</span>`) + sRow('Chip', `<span>${esc(r.soc)}</span>`) + sRow('Firmware', `<span>${esc(r.fw)}</span>`)
     + sRow('Uptime', `<span>${durH(r.uptime || 0)}</span>`) + sRow('SSH', sSt(ssh[0], esc(ssh[1])), esc(ssh[2]), 'ssh'));
   put('sWarn', down ? `<div class="inset xr" role="status">${SI('drop')}<div><b><span class="sr">Problem: </span>SSH is down</b><small class="q">${esc(sshTxt(g))}</small></div></div>` : '');

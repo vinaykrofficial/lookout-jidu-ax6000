@@ -6,184 +6,86 @@
 /_/\____/\____/_/|_|\____/\__,_/\__/
 </pre>
 
-<p align="center"><b>A UniFi-style network dashboard that runs on the router itself.</b><br>
+<p align="center"><b>A UniFi-style network dashboard that runs directly on your Jidu AX6000 (Model 6411) OpenWrt router.</b><br>
 Every device, what it's doing right now, Wi-Fi health, DNS, an ad blocker, and 30 days of history,<br>
-served from a stock ISP-supplied OpenWrt router. No extra hardware, no cloud required.</p>
+served from OpenWrt at <code>http://192.168.2.1:8080/</code>. No extra hardware, no cloud required.</p>
 
-![lookout dashboard](docs/hero.png)
+> Ported from [TheRohit/lookout](https://github.com/TheRohit/lookout) for the **Jidu AX6000 / JioRouter AX6000 (Model 6411)** running OpenWrt Snapshot (Qualcomm IPQ9554 / `ath11k` or MediaTek MT7986A / `mt76`, `apk-tools`, `fw4` `nftables`).
 
-<sub>All screenshots are taken with the redact button on, so IPs, MACs, names and domains are blurred.</sub>
+## What Changed in This Jidu AX6000 Port
 
-## What it shows
+- **LAN & Gateway Defaults (`192.168.2.1`)**: Auto-detects the router's LAN IP, subnet mask, LAN bridge (`br-lan`), active WAN device (`wan` / `pppoe-wan` / USB tethering), and upstream gateway via `ubus` and `/proc/net/route`, defaulting to `192.168.2.1:8080` so it never conflicts with an upstream ONT on `192.168.1.1`, LuCI (`80`/`443`), NetGrip (`8090`), or AdGuard Home (`3000`).
+- **Dynamic Wi-Fi Radio Discovery (`ath11k` & `mt76`)**: Discovers all active AP interfaces dynamically from `iw dev` (`phy0-ap0`, `phy1-ap0`, `wlan0`, `wlan1`, etc.) instead of hardcoding `wlan0`/`wlan1`.
+- **Persistent OpenWrt Storage + `procd` Service**: Installs binaries/UI to `/usr/share/lookout`, persistent config/history/keys to `/etc/lookout/data` (registered in `/etc/sysupgrade.conf`), and runtime state to `/tmp/lookout`, managed cleanly via `/etc/init.d/lookout` and `/etc/config/lookout`.
+- **Standalone HTTP Server (No `tcpsvd` Required)**: `httpd.lua --serve` includes a pure-Lua `nixio` preforking TCP server when busybox `tcpsvd` is absent on OpenWrt Snapshot.
+- **Native `fw4` (`nftables`) Device Blocking**: Uses an atomic `inet lookout_block` `nftables` set (`ether saddr @blocked_macs drop` at priority `-10`) with `iptables` fallback.
+- **Safe OpenWrt DNS Integration**: Removes the vendor `cf-dns.sh` overwrite and configures `dnsmasq` query logging cleanly via UCI without overriding your upstream DNS or breaking AdGuard Home.
+- **ISP & Hardware Metadata**: Reads board model, SoC, and OpenWrt firmware version dynamically via `ubus call system board`, and defaults ISP attribution to **JioFiber / Jio** (configurable in `/etc/config/lookout`).
 
-- **Every device on the network.** Brand logos, private-MAC devices included, sorted by who's using the most bandwidth right now. The device you're viewing from gets a **You** badge.
-- **Using now.** Per device: which apps and sites it's talking to at this moment, from about 100 known apps with their logos (YouTube, Netflix, JioHotstar, Apple TV, Spotify, BGMI, Steam, PlayStation, Slack, Teams, GitHub, ChatGPT, Claude…), peer-to-peer traffic, and a plain-English line like *"Downloading from Steam, probably."*
-- **Device discovery.** The router asks the LAN over mDNS who offers AirPlay, Google Cast, HomeKit, Spotify Connect and so on. Devices answer with their own name and model, so the TV shows up as "Living room TV, TCL 55C6K" and a Mac as a MacBook Air instead of a MAC address.
-- **AirPlay and casting.** When a TV or speaker found this way pulls a steady stream over Wi-Fi while another device sends about the same amount (and none of it goes to the internet), both get a line like *"Receiving AirPlay from MacBook Air, probably."*
-- **Wi-Fi health.** Signal strip, retries per device, link rates, weak-signal warnings, and both radios with channel and width.
-- **Topology map.** Internet → router → radios → devices, with live traffic dots.
-- **Throughput history.** Internet, Wi-Fi and open connections over 1 hour, 1 day, 1 week and 1 month, with the total data used in the selected range.
-- **Router health.** CPU, memory, flash, RAM disk, conntrack table, and lookout's own footprint.
-- **SSH guard.** Checks every minute that root SSH answers on the LAN. If a setting change turns SSH off, lookout turns it back on; if the SSH server stops, lookout restarts it. Both get a red event, and so does a firmware change.
-- **DNS.** Lookups, cache hit rate, top apps, and latency to Cloudflare, Google and the ISP.
-- **Ad blocker.** [StevenBlack Unified](https://github.com/StevenBlack/hosts) list (~80k ad and malware domains) with an on/off toggle, top blocked domains and a one-click allowlist.
-- **Logs.** Per-device daily usage (data, lookups, top sites, ads blocked) and an event feed (joins, leaves, weak signal, heavy downloads, and router restarts with their cause, such as a power cut or a kernel crash).
-- **Live connections.** New internet connections as they open.
-- **Device actions.** Rename, block internet, and a 30-second packet capture you can download as `.pcap`.
-- **Redact mode.** The eye button in the top bar blurs every IP, MAC, device name, Wi-Fi name and domain, for screenshots.
-- **Cloud log (optional).** Ships DNS, flows, traffic, router stats and events to [Turso](https://turso.tech) (libSQL) every hour.
+## Quick Install on Jidu AX6000 (SSH)
 
-## Tour
+1. Connect to your router:
+   ```sh
+   ssh root@192.168.2.1
+   ```
 
-### Dashboard
-Router status, throughput history (1H / 1D / 1W / 1M), top devices and apps, retries per device, Wi-Fi health, a signal strip with every device on it, router health, the ad blocker and DNS stats.
+2. Run the one-line installer:
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh
+   ```
+   *(Or with `uclient-fetch` / `wget`: `wget -qO- https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh`)*
 
-![Dashboard](docs/dashboard.png)
+The installer automatically installs any missing OpenWrt dependencies (`lua`, `luci-lib-jsonc`, `luci-lib-nixio`, `iw`, `tcpdump`, `curl`) via `apk` or `opkg`, sets up `/etc/init.d/lookout`, enables `dnsmasq` query logging, starts the service, and prints your URL and access key:
 
-### Topology
-Internet → router → radios → devices, with moving dots for live traffic. Click a device to open it.
+- **URL:** `http://192.168.2.1:8080/`
+- **Access key file:** `/etc/lookout/data/key`
 
-![Topology](docs/topology.png)
-
-### Wi-Fi radios
-Both bands with channel, width, transmit power, client count, average signal and traffic right now.
-
-![Wi-Fi radios](docs/radios.png)
-
-### Devices
-Filter by status, band and device type, and search by name, IP, MAC or app. The list is sorted by bandwidth. Each device page shows the path to the internet, **Using now**, a 24-hour signal and activity chart, connectivity logs, connections and who it talks to. You can rename it, capture 30 seconds of traffic, or block its internet.
-
-![Devices](docs/devices.png)
-
-### Live connections
-New internet connections as they open: device, destination, protocol, port and data.
-
-![Live connections](docs/live.png)
-
-### Logs
-Per-device daily usage for the last 30 days (data, apps, top sites), plus the event feed: joins, leaves, weak signal and heavy downloads.
-
-![Logs](docs/logs.png)
-
-### Settings
-Router details, lookout's own footprint, cloud log status, the ad blocker (toggle, list updates, allowlist) and sign-out.
-
-![Settings](docs/settings.png)
-
-### Light theme and phone
-
-Light and dark themes, responsive from 360 px phones to wide desktops, and keyboard accessible.
-
-| Light | Phone |
-|---|---|
-| ![Light theme](docs/dashboard-light.png) | ![Phone](docs/mobile.png) |
-
-## How it works
-
-```
- browser ──HTTP──▶ tcpsvd :8080 ──▶ httpd.lua ──┬──▶ www/  (static UI)
-                                                └──▶ api.lua ──reads──▶ /tmp/netdash/state.json
-                                                                              ▲
- collector.lua (one long-running process) ────────────────────────────────────┘
-   reads /proc/net/dev, iw station dump, /proc/net/nf_conntrack,
-   dnsmasq query log, ARP, /etc/hosts  ──▶ history on flash (hist.json, days/*.json)
-                                       ──▶ Turso queue (/tmp/netdash/q) ──▶ turso-send.sh (hourly)
-```
-
-| File | Role |
-|---|---|
-| `router/collector.lua` | The engine. Samples counters, stations, conntrack and DNS; builds per-device stats, history, events and the "Using now" view; writes `state.json`; queues Turso rows. |
-| `router/httpd.lua` | Tiny per-connection HTTP handler run by busybox `tcpsvd`. Serves `www/` and runs `api.lua` in-process. |
-| `router/api.lua` | JSON API behind an access-key cookie: `state`, `day`, `rename`, `block`, `unblock`, `capture`, `pcap`, `adblock*`. |
-| `router/adblock.sh` | Downloads, filters and applies the block list as a dnsmasq `addn-hosts` file. Reload is a SIGHUP, so DNS never restarts. |
-| `router/cf-dns.sh` | Watcher that keeps dnsmasq pointed at Cloudflare DNS, with query logging and the ad-block hosts file (the firmware rewrites `dnsmasq.conf`). |
-| `router/turso-send.sh` | Pushes queued SQL batches to Turso's Hrana `/v2/pipeline` over `openssl s_client`. |
-| `router/probe.lua`, `router/geohints.txt`, `router/geo.bin` | The data map: server probe (TCP time + one HEAD request), per-country distance floors and airport codes, and the IP → country / network-owner table. |
-| `worker/` | Optional Cloudflare Worker that serves the 1-year history from Turso at `/lt/` on the dashboard's Cloudflare address. |
-| `router/www/` | The UI: one HTML file, one JS file and an icon pack. No framework, no build step. |
-| `router/{install,start,stop,uninstall}.sh` | Lifecycle. `stop.sh` is a clean stop that saves history and flushes the queue. |
-| `dev/mock.py` | Local mock server with a real snapshot, so the UI can be worked on without the router. |
-
-### Light on the router
-
-- **Idle mode.** When nobody has the dashboard open (no poll for 30 s), the collector drops from 2 s to 10 s cycles and skips building `state.json`. History, DNS counts, events and the cloud log keep recording, because traffic comes from byte counters, not samples. Opening the page wakes it within about a second.
-- The browser only polls while the tab is visible.
-- About 4 MB RSS for the collector and under 2 % of one core with the dashboard open.
-- History is written to flash every 30 minutes and on clean stop.
-
-### Firmware quirks this works around
-
-- **Realtek hardware fast path.** Conntrack byte counters don't update for offloaded flows, so per-app *speed* can't be measured. "Using now" uses open connections plus recent DNS lookups instead, and says so.
-- **The vendor `mini_httpd` is patched** (vendor routes, referer and session checks, forced CSP), so lookout brings its own server on `tcpsvd`. This busybox `tcpsvd` sets no env vars, so the client IP (for the **You** badge) comes from the socket inode looked up in `/proc/net/tcp`.
-- **Lua 5.1, 32-bit `%d`.** Large numbers are formatted with `%.0f`. `step()` is split to stay under the 60-upvalue limit.
-- **dnsmasq 2.84** scans `server=/domain/` rules linearly, so the ad blocker uses a hosts file (`0.0.0.0` and `::` per domain) instead.
-- The root filesystem is read-only squashfs; `/tmp/app` is persistent UBIFS, and `/tmp/netdash` is RAM.
-
-## Data retention
-
-| Data | Where | Kept |
-|---|---|---|
-| Graph, 1H / 1D / 1W / 1M | flash | 60 × 1 min / 144 × 10 min / 168 × 1 h / 120 × 6 h |
-| Daily usage per device (Logs) | flash | 31 days |
-| Per-device 24 h chart | flash | 24 hours (15-min bars) |
-| Events | flash | last 400 |
-| Crash dumps + black box (Wi-Fi devices and driver messages from the minute before), in `data/crashes/` | flash | last 10 crashes |
-| Live connections | RAM | last 80 |
-| Insights and data map, per day | flash | 35 days |
-| Insights and data map, per day (`days` table) | Turso | forever; the Insights and Map pages show up to 12 months |
-| Turso cloud log | Turso | forever (until you delete rows) |
-
-## Install
-
-First unlock your router using https://github.com/sanidhyy/unlock-airtel-router
-
-Requirements: an OpenWrt-based router with `lua`, `luci.jsonc`, `nixio`, busybox `tcpsvd`, `iw`, dnsmasq with `log-queries`, and `uclient-fetch` and `openssl` for the ad blocker and Turso. Built and tested on an **AOT5222ZY** (OpenWrt 22.03, Realtek RTL9607F).
+## Manual / Local Build & Deploy
 
 ```sh
-# the data map needs router/geo.bin (not in git, it's 5 MB and refreshed monthly):
+# Optional: build geo.bin for the "Where your data goes" map:
 python3 dev/build-geodb.py dbip-country-lite-YYYY-MM.csv.gz ip2asn-v4.tsv.gz ip2asn-v6.tsv.gz router/geo.bin
-./build.sh                                   # -> dist/netdash.tgz
 
-# the router's dropbear only offers ssh-rsa
-SSH="ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa admin@192.168.1.1"
-cat dist/netdash.tgz | $SSH 'mkdir -p /tmp/app/netdash && tar xzf - -C /tmp/app/netdash && /tmp/app/netdash/install.sh'
+./build.sh   # produces dist/lookout-jidu-ax6000.tgz
+cat dist/lookout-jidu-ax6000.tgz | ssh root@192.168.2.1 'mkdir -p /usr/share/lookout && tar xzf - -C /usr/share/lookout && /usr/share/lookout/install.sh'
 ```
 
-The installer prints the URL (`http://192.168.1.1:8080/`) and a random access key. It also adds a boot hook to `/etc/rc.local`. Installing doesn't restart DNS or drop the network.
+## Configuration (`/etc/config/lookout`)
 
-**Change the access key:** write any string to `/tmp/app/netdash/data/key` (`chmod 600`). Browsers ask for it again on their next request.
+```text
+config lookout 'main'
+	option enabled '1'
+	option port '8080'
+	option bind_ip ''          # auto-detected LAN IP (e.g. 192.168.2.1)
+	option wan_if ''           # auto-detected active WAN interface
+	option lan_if ''           # auto-detected LAN bridge (e.g. br-lan)
+	option isp_name 'JioFiber'
+	option isp_org 'Jio'
+	option home_cc 'IN'
+	option ssh_guard '1'
+```
 
-**Cloud log (optional):** create a Turso database, run `router/schema.sql` against it, then copy `router/turso.env.example` to `/tmp/app/netdash/data/turso.env` with your URL and token (`chmod 600`) and restart the collector.
+After editing `/etc/config/lookout`, apply changes with:
+```sh
+/etc/init.d/lookout restart
+```
 
-**1-year history (optional, needs the cloud log and a Cloudflare Access-protected hostname for the dashboard):** each finished day is uploaded to Turso's `days` table. To read it back, deploy the Worker in `worker/` on the same hostname:
+## Notes on AdGuard Home Coexistence
+
+- If **dnsmasq** listens on `:53` and forwards upstream to AdGuard Home (e.g., `127.0.0.1#5353`, the default NetGrip setup), `lookout` sees all client DNS lookups in `/tmp/lookout/dns.log` automatically.
+- If **AdGuard Home** owns `:53` directly (`dhcp.@dnsmasq[0].port='0'`), `install.sh` skips modifying `dnsmasq` so it won't conflict with AdGuard Home.
+
+## Optional: Cloud Log (Turso)
+
+Copy `router/turso.env.example` to `/etc/lookout/data/turso.env` with your Turso URL and token (`chmod 600`), run `router/schema.sql` on your Turso database, and restart `/etc/init.d/lookout`.
+
+## Uninstall
 
 ```sh
-cd worker && npm install
-printf 'TURSO_URL=https://...\nTURSO_TOKEN=...\n' > ../secrets/worker.env     # never committed
-LOOKOUT_HOST=dash.example.com LOOKOUT_ZONE=example.com \
-LOOKOUT_ACCESS_TEAM=team.cloudflareaccess.com LOOKOUT_ACCESS_AUD=<Access app AUD tag> npm run deploy
+/usr/share/lookout/uninstall.sh
 ```
 
-The Insights and Map pages then offer 3 and 12 months when opened through that hostname. The Worker checks the Access token itself as well; on the router's own address only 35 days are offered.
+## Credits
 
-**Device discovery off:** `touch /tmp/app/netdash/data/mdns.off` stops the mDNS queries (no restart needed); delete the file to turn them back on.
-
-**Update:** copy changed files into `/tmp/app/netdash`, then `touch /tmp/netdash/stop` (clean stop, about 1 s) and run `start.sh`. Static UI files take effect on the next page load.
-
-**Uninstall:** `/tmp/app/netdash/uninstall.sh` stops everything, removes the boot hook and restores the original DNS watcher.
-
-## Develop locally
-
-```sh
-python3 dev/mock.py          # http://127.0.0.1:8765/   key: devkey
-```
-
-The mock serves `router/www` and answers `/api/x` from `dev/fixture.json`, with synthetic history, flows, DNS and ad-block data. Edit `router/www/*` and reload.
-
-## Security notes
-
-- LAN only: the server binds `192.168.1.1:8080`, with at most 16 connections (8 per client).
-- Every API call needs the access key cookie (`SameSite=Strict`). Static responses send `nosniff`, `X-Frame-Options: DENY` and `no-referrer`, and the static path has a traversal guard.
-- Secrets (`data/key`, `data/turso.env`) live only on the router with mode `600` and are never part of the bundle or this repo.
-
-<sub>Internally the project is still called <code>netdash</code>: paths like <code>/tmp/app/netdash</code> and the bundle name keep that name.</sub>
+- Upstream project: [TheRohit/lookout](https://github.com/TheRohit/lookout)
+- Jidu AX6000 OpenWrt firmware target reference: [jio-ax6000-openwrt](https://github.com/dexapro-on-lexapro/jio-ax6000-openwrt)
