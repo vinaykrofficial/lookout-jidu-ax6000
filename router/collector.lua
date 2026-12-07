@@ -201,7 +201,7 @@ function ow.ct_rates(wired_ips)
   ow.ip_acc = acc
   ow.ct_init = true
 end
-function ow.merge_wired(st, rad, m2i, t)
+function ow.merge_wired(st, rad, m2i, t, nd)
   local wifi_if = {}
   for _, r in ipairs(rad or {}) do if r.ifname then wifi_if[r.ifname] = true end end
   local function is_wifi_port(p)
@@ -282,8 +282,9 @@ function ow.merge_wired(st, rad, m2i, t)
 
   local wsince = ow.wired_since or {}; ow.wired_since = wsince
   for mac in pairs(wsince) do if not fdb[mac] then wsince[mac] = nil end end
-  local wired_ips = {}
+  local wired_ips, port_cnt = {}, {}
   for mac, port in pairs(fdb) do
+    port_cnt[port] = (port_cnt[port] or 0) + 1
     if not wsince[mac] then wsince[mac] = t end
     local ip = (m2i and m2i[mac]) or neigh_active[mac]
     if ip then
@@ -299,9 +300,16 @@ function ow.merge_wired(st, rad, m2i, t)
   local acc = ow.ip_acc or {}
   for mac, s in pairs(st) do
     if s.wired then
-      local ip = (m2i and m2i[mac]) or neigh_active[mac]
-      local a = ip and acc[ip]
-      if a then s.rxb, s.txb = a.rxb, a.txb else s.rxb, s.txb = 0, 0 end
+      -- When hardware flow offloading is active, conntrack bytes freeze after offload;
+      -- single-device switch ports (e.g. lan2) still expose exact TX/RX in /proc/net/dev.
+      local pnd = (s.port ~= "LAN" and port_cnt[s.port] == 1 and nd) and nd[s.port] or nil
+      if pnd then
+        s.rxb, s.txb, s.cnt_src = pnd.rx, pnd.tx, "port"
+      else
+        local ip = (m2i and m2i[mac]) or neigh_active[mac]
+        local a = ip and acc[ip]
+        s.rxb, s.txb, s.cnt_src = a and a.rxb or 0, a and a.txb or 0, "ct"
+      end
     end
   end
 end
@@ -1877,7 +1885,7 @@ local function devices_step(t, dt, st)
   for mac, s in pairs(st) do
     local p = prev.st and prev.st[mac]
     local down, up, pct = 0, 0, 0
-    if p and dt > 0 then
+    if p and dt > 0 and p.cnt_src == s.cnt_src then
       down = math.max(0, (s.txb or 0) - (p.txb or 0)) * 8 / dt
       up = math.max(0, (s.rxb or 0) - (p.rxb or 0)) * 8 / dt
     end
@@ -2141,7 +2149,7 @@ local function step()
 
   local nd = netdev()
   local st = stations(rad)
-  ow.merge_wired(st, rad, mac2ip, t)
+  ow.merge_wired(st, rad, mac2ip, t, nd)
   local ctot, cidle = cpu()
   local mt, ma = meminfo()
 
