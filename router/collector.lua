@@ -86,9 +86,9 @@ function ow.refresh_net()
       end
       if want_wan ~= "" then
         if ifc.interface == want_wan or ifc.l3_device == want_wan or ifc.device == want_wan then wan_pick = ifc end
-      elseif ifc.up and type(ifc.route) == "table" then
+      elseif ifc.up and ifc.proto ~= "wireguard" and not (ifc.l3_device or ""):match("^wg") and not (ifc.l3_device or ""):match("^tun") and type(ifc.route) == "table" then
         for _, rt in ipairs(ifc.route) do
-          if rt.target == "0.0.0.0" and rt.mask == 0 and rt.nexthop and rt.nexthop ~= "" then
+          if rt.target == "0.0.0.0" and rt.mask == 0 and rt.nexthop and rt.nexthop ~= "" and rt.nexthop ~= "0.0.0.0" and (not rt.table or rt.table == 0) then
             local m = tonumber(rt.metric) or tonumber(ifc.metric) or 0
             if not wan_met or m < wan_met then wan_met = m; wan_pick = ifc end
           end
@@ -107,7 +107,7 @@ function ow.refresh_net()
     ow.wan_peer = nil
     if type(wan_pick.route) == "table" then
       for _, rt in ipairs(wan_pick.route) do
-        if rt.target == "0.0.0.0" and rt.mask == 0 and rt.nexthop and rt.nexthop ~= "" then ow.wan_peer = rt.nexthop; break end
+        if rt.target == "0.0.0.0" and rt.mask == 0 and rt.nexthop and rt.nexthop ~= "" and rt.nexthop ~= "0.0.0.0" then ow.wan_peer = rt.nexthop; break end
       end
     end
   elseif want_wan ~= "" then
@@ -668,6 +668,7 @@ local function dnsread()
     local qt, dom, ip = line:match("query%[(%w+)%] (%S+) from (%S+)")
     if line:find("query[", 1, true) then dns.cn = nil end
     if qt == "A" and ip and dom ~= "localhost" then
+      if ip:find(":", 1, true) and ow.v6dev then ip = ow.v6dev[full6(ip)] or ip end
       dom = dom:lower()
       P.today.dns = P.today.dns + 1
       if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip  -- who asked, for ad block counts
@@ -1771,6 +1772,7 @@ local function step()
       local a, m = line:match("^(%S+) .-lladdr (%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
       if a and mac2ip[m:lower()] then v6dev[full6(a)] = mac2ip[m:lower()] end
     end
+    ow.v6dev = v6dev
     ctscan(v6dev)
     insx.screen(t); insx.geostep(t)
   end

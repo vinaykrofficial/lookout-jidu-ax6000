@@ -105,7 +105,8 @@ fi
 
 # Start / restart service
 if [ -x /etc/init.d/lookout ]; then
-  /etc/init.d/lookout restart
+  /etc/init.d/lookout stop >/dev/null 2>&1 || true
+  /etc/init.d/lookout start
 else
   "$B/stop.sh" 2>/dev/null || true
   "$B/start.sh"
