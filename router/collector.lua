@@ -146,9 +146,9 @@ function ow.fetch_json(url)
     else ow.fetcher = "none" end
   end
   local cmd
-  if ow.fetcher == "curl" then cmd = "curl -fsSL --connect-timeout 2 --max-time 4 '" .. url .. "'"
-  elseif ow.fetcher == "uclient-fetch" then cmd = "uclient-fetch -qO- -T 4 '" .. url .. "'"
-  elseif ow.fetcher == "wget" then cmd = "wget -qO- -T 4 '" .. url .. "'"
+  if ow.fetcher == "curl" then cmd = "curl -fsSL --connect-timeout 3 --max-time 5 '" .. url .. "'"
+  elseif ow.fetcher == "uclient-fetch" then cmd = "uclient-fetch -qO- -T 5 '" .. url .. "'"
+  elseif ow.fetcher == "wget" then cmd = "wget -qO- -T 5 '" .. url .. "'"
   else return nil end
   local raw = sh(cmd)
   if not raw or raw == "" then return nil end
@@ -182,17 +182,24 @@ function ow.detect_isp(t)
   if not need or (t - (ow.isp_try or 0) < 50) then return end
   ow.isp_try = t
   local ri, ro, ra, pub_ip, cc
-  local d = ow.fetch_json("http://ip-api.com/json/?fields=status,isp,org,as,countryCode,query")
-  if d and d.status == "success" then
-    ri, ro, ra, pub_ip, cc = d.isp, d.org, d.as, d.query, d.countryCode
+  local d = ow.fetch_json("https://ipleak.net/json/")
+  if d and d.isp_name and d.isp_name ~= "" then
+    ri, ra, pub_ip, cc = d.isp_name, d.as_number and ("AS" .. tostring(d.as_number)) or nil, d.ip, d.country_code
   else
-    d = ow.fetch_json("https://ipwho.is/")
-    if d and d.success then
-      local cn = type(d.connection) == "table" and d.connection or {}
-      ri, ro, pub_ip, cc = cn.isp, cn.org, d.ip, d.country_code
+    d = ow.fetch_json("https://ifconfig.co/json")
+    if d and d.asn_org and d.asn_org ~= "" then
+      ro, ra, pub_ip, cc = d.asn_org, d.asn, d.ip, d.country_iso
     else
-      d = ow.fetch_json("https://ipinfo.io/json")
-      if d and d.org then ro, pub_ip, cc = d.org, d.ip, d.country end
+      d = ow.fetch_json("http://ip-api.com/json/?fields=status,isp,org,as,countryCode,query")
+      if d and d.status == "success" then
+        ri, ro, ra, pub_ip, cc = d.isp, d.org, d.as, d.query, d.countryCode
+      else
+        d = ow.fetch_json("https://ipwho.is/")
+        if d and d.success then
+          local cn = type(d.connection) == "table" and d.connection or {}
+          ri, ro, pub_ip, cc = cn.isp, cn.org, d.ip, d.country_code
+        end
+      end
     end
   end
   local name, org = ow.norm_isp(ri, ro, ra)
