@@ -637,12 +637,12 @@
 #v-settings .grow > .kv,#v-settings .grow > .hb2{flex:1; grid-auto-rows:1fr}
 #v-settings .grow > .nod{flex:1; color:var(--t3)}
 /* rows: label left, value or control right */
-#v-settings .kv > div{min-height:36px; border-radius:4px}
+#v-settings .kv > div{min-height:36px; border-radius:4px; min-width:0}
 #v-settings .kv .k{flex:none}
-#v-settings .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; overflow:visible}
+#v-settings .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; overflow:hidden; min-width:0; max-width:100%}
 #v-settings .kv .v > span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
 #v-settings .kv .v .dimv{color:var(--t3)}
-#v-settings .kv a{white-space:nowrap}
+#v-settings .kv a{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
 #v-settings .kv.ctl > div{min-height:48px}
 #v-settings .kv .btn2.ghost{margin-left:var(--s2); flex:none; align-self:center}
 #v-settings .hb2 > div{align-content:center; border-radius:4px}

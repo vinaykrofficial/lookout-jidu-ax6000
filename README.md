@@ -7,8 +7,10 @@
 </pre>
 
 <p align="center"><b>A UniFi-style network dashboard that runs directly on your Jidu AX6000 (Model 6411) OpenWrt router.</b><br>
-Every device, what it's doing right now, Wi-Fi health, DNS, an ad blocker, and 30 days of history,<br>
+Every device, what it's doing right now, Wi-Fi health, AdGuard Home DNS, and 30 days of history,<br>
 served from OpenWrt at <code>http://192.168.2.1:8080/</code>. No extra hardware, no cloud required.</p>
+
+![lookout dashboard on JioRouter AX6000](docs/hero.png)
 
 > Ported from [TheRohit/lookout](https://github.com/TheRohit/lookout) for the **Jidu AX6000 / JioRouter AX6000 (Model 6411)** running OpenWrt Snapshot (Qualcomm IPQ9554 / `ath11k` or MediaTek MT7986A / `mt76`, `apk-tools`, `fw4` `nftables`).
 
@@ -21,6 +23,54 @@ served from OpenWrt at <code>http://192.168.2.1:8080/</code>. No extra hardware,
 - **Native `fw4` (`nftables`) Device Blocking**: Uses an atomic `inet lookout_block` `nftables` set (`ether saddr @blocked_macs drop` at priority `-10`) with `iptables` fallback.
 - **Safe OpenWrt DNS Integration**: Removes the vendor `cf-dns.sh` overwrite and configures `dnsmasq` query logging cleanly via UCI without overriding your upstream DNS or breaking AdGuard Home.
 - **ISP & Hardware Metadata**: Reads board model, SoC, and OpenWrt firmware version dynamically via `ubus call system board`, and defaults ISP attribution to **JioFiber / Jio** (configurable in `/etc/config/lookout`).
+- **AdGuard Home Integration & Device Name Resolution**: Detects AdGuard Home (`adguardhome.yaml` + `querylog.json`), shows AdGuard stats and settings (Protection, DNS Filtering, Safe Browsing, Parental Control, Safe Search, Query Logging, Upstream DoH presets) right in the UI, and resolves device names from OpenWrt DHCP leases, static UCI reservations, `odhcpd`, `luci-rpc`, and AdGuard clients.
+
+## Screenshots
+
+### Dashboard
+Router status, JioFiber ping & throughput, traffic history, AdGuard Home stats, Wi-Fi radios, top devices, retries, and Wi-Fi health.
+
+![Dashboard](docs/dashboard.png)
+
+### Insights
+30-day uptime summary, evening latency tracking, outage log, weekly device activity heatmap, and daily data usage.
+
+![Insights](docs/insights.png)
+
+### Topology
+Live traffic flow from JioFiber → JioRouter AX6000 → Wi-Fi radios → connected devices.
+
+![Topology](docs/topology.png)
+
+### Wi-Fi Radios
+Channel, width (160 MHz), transmit power, client signal scatter, retries, and per-device Wi-Fi links.
+
+![Wi-Fi radios](docs/radios.png)
+
+### Client Devices
+Filterable device list with resolved hostnames, internet path trace, live connections, connectivity history, packet capture, and internet block controls.
+
+![Client devices](docs/devices.png)
+
+### Live Connections
+Real-time view of new internet connections opened by LAN devices.
+
+![Live connections](docs/live.png)
+
+### Logs
+Per-device daily bandwidth, app breakdown, and top queried sites.
+
+![Logs](docs/logs.png)
+
+### Settings & AdGuard Home
+Router hardware & resource usage, AdGuard Home service controls, protection toggles, upstream DoH presets, and theme/key settings.
+
+![Settings](docs/settings.png)
+
+### Where Your Data Goes (Map)
+Destination countries and network owners (populated when `router/geo.bin` is built and installed).
+
+![Where your data goes](docs/map.png)
 
 ## Quick Install on Jidu AX6000 (SSH)
 

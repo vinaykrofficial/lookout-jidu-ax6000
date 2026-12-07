@@ -255,8 +255,8 @@ function drawAdSettings() {
     const svcBtns = g.running
       ? `<button class="btn2 ghost" data-agsvc="restart"${agBusy ? ' disabled' : ''}>Restart</button><button class="btn2 ghost" data-agsvc="stop"${agBusy ? ' disabled' : ''}>Stop</button>`
       : `<button class="btn2 ghost" data-agsvc="start"${agBusy ? ' disabled' : ''}>Start</button>`;
-    put('sAdKv', sRow('Service', sSt(g.running ? (g.protection ? 'ok' : 'slow') : 'drop', g.running ? (g.protection ? 'Running & protecting' : 'Running (paused)') : 'Stopped') + svcBtns, '', 'agsvc')
-      + sRow('Dashboard', `<a href="${esc(agUrl())}" target="_blank" rel="noopener">Open AdGuard UI (:${esc(g.web_port || 3000)}) ↗</a>`, 'Full AdGuard Home web admin panel.', 'agui')
+    put('sAdKv', sRow('Service', sSt(g.running ? (g.protection ? 'ok' : 'slow') : 'drop', g.running ? (g.protection ? 'Active' : 'Paused') : 'Stopped') + svcBtns, '', 'agsvc')
+      + sRow('Dashboard', `<a href="${esc(agUrl())}" target="_blank" rel="noopener">Open UI (:${esc(g.web_port || 3000)}) ↗</a>`, 'Full AdGuard Home web admin panel.', 'agui')
       + sRow('DNS mode', `<span>${esc(g.mode || '—')} · ${esc(g.cache_mb || 4)} MB cache</span>`, 'How OpenWrt routes DNS queries to AdGuard Home.', 'agmode')
       + sRow('Upstream DNS', `<span class="brk">${esc(up[0] || 'Default')}${up.length > 1 ? ` (+${up.length - 1})` : ''}</span>`, up.map(esc).join('<br>'), 'agup'));
     put('sAdMsg', agBusy ? 'Applying AdGuard Home changes…' : '');
