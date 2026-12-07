@@ -81,9 +81,36 @@ Copy `router/turso.env.example` to `/etc/lookout/data/turso.env` with your Turso
 
 ## Uninstall
 
+### Temporarily stop or disable (keeps your settings and history)
+
 ```sh
+/etc/init.d/lookout stop
+/etc/init.d/lookout disable
+```
+
+### Complete uninstall
+
+SSH into your router and run the built-in uninstaller:
+
+```sh
+ssh root@192.168.2.1
 /usr/share/lookout/uninstall.sh
 ```
+
+Or run it directly from GitHub if `/usr/share/lookout` was already partially removed:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/router/uninstall.sh | sh
+```
+
+This cleanly:
+- Stops and disables `/etc/init.d/lookout`
+- Removes the `inet lookout_block` `nftables` table (and any legacy `NETDASH_BLOCK` `iptables` chains)
+- Reverts `lookout`'s `dhcp.@dnsmasq[0]` UCI logging/adblock additions (`logqueries`, `logfacility`, `logasync`, and `/tmp/lookout/adblock.hosts`) and reloads `dnsmasq`
+- Removes `/etc/lookout/` from `/etc/sysupgrade.conf`
+- Deletes `/usr/share/lookout`, `/etc/lookout`, `/tmp/lookout`, and `/etc/config/lookout`
+
+*(Optional runtime packages installed by `install.sh` such as `lua`, `luci-lib-jsonc`, `luci-lib-nixio`, or `tcpdump` are left untouched in case LuCI or other tools use them.)*
 
 ## Credits
 
