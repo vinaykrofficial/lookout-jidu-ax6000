@@ -46,7 +46,11 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const bandOf = r => r.band === 5 ? '5' : '2.4';
 
 /* ---------- device identity ---------- */
-const OUI = { '38:9b:73': 'tcl', 'd8:d6:68': 'tuya', '60:32:b1': 'tplink', '3c:f7:5d': 'airtel' };
+const OUI = {
+  '38:9b:73': 'tcl', 'd8:d6:68': 'tuya', '3c:f7:5d': 'airtel',
+  '60:32:b1': 'tplink', '60:83:e7': 'tplink', 'b0:4e:26': 'tplink',
+  '50:64:2b': 'xiaomi', '64:cc:2e': 'xiaomi', '34:ce:00': 'xiaomi', '78:11:dc': 'xiaomi'
+};
 // hostnames read better with spaces: MacBookPro -> MacBook Pro, Family-room-TV -> Family room TV
 const prettyHost = h => h ? h.replace(/^(MacBook)(Pro|Air)/i, '$1 $2').replace(/^(iPhone|iPad|iMac)(?=[A-Z0-9])/, '$1 ').replace(/([a-z]{2,})(\d+)/g, '$1 $2').replace(/[-_]+/g, ' ').trim() : h;
 // what a device says about itself over mDNS (name, model, services) beats any guess
@@ -79,17 +83,22 @@ function classify(d) {
   let ic = 'unknown', brand = OUI[(d.mac || '').slice(0, 8)] || null, kind = 'Unknown device', guess = false, byDom = false;
   if (/iphone/.test(h)) { ic = 'phone'; brand = 'apple'; kind = 'iPhone'; }
   else if (/ipad/.test(h)) { ic = 'tablet'; brand = 'apple'; kind = 'iPad'; }
-  else if (/mac|imac/.test(h)) { ic = 'laptop'; brand = 'apple'; kind = 'Mac'; }
-  else if (/^desktop-|^laptop-|windows/.test(h)) { ic = /^laptop-/.test(h) ? 'laptop' : 'pc'; brand = 'windows'; kind = 'Windows PC'; }
+  else if (/\bmac\b|macbook|imac/.test(h)) { ic = 'laptop'; brand = 'apple'; kind = 'Mac'; }
+  else if (/^desktop-|^laptop-|windows|\bryzen\b|workstation|[-_]pc$|^pc[-_]/i.test(h)) { ic = /laptop/i.test(h) ? 'laptop' : 'pc'; brand = 'windows'; kind = /laptop/i.test(h) ? 'Windows laptop' : 'Windows PC'; }
   else if (/oneplus|nord/i.test(h)) { ic = 'phone'; brand = 'oneplus'; kind = /nord/i.test(h) ? 'OnePlus Nord' : 'OnePlus phone'; }
-  else if (/android|galaxy|redmi|pixel|vivo|oppo|realme|poco|nothing|iqoo|motorola|moto|^sm-/i.test(h)) { ic = 'phone'; brand = /xiaomi|redmi|poco/i.test(h) ? 'xiaomi' : 'android'; kind = 'Android phone'; }
+  else if (/android|galaxy|redmi|pixel|vivo|oppo|realme|poco|nothing|iqoo|motorola|moto|^sm-|samsung|\bs2\d\b|\bs1\d\b/i.test(h)) {
+    ic = 'phone';
+    brand = /xiaomi|redmi|poco/i.test(h) ? 'xiaomi' : 'android';
+    kind = /xiaomi|redmi|poco/i.test(h) ? 'Xiaomi phone' : /galaxy|samsung|\bs2\d\b|^sm-/i.test(h) ? 'Samsung phone' : 'Android phone';
+  }
+  else if (/switch|tl-sg|\bsg\d{3,4}/i.test(h)) { ic = 'eth'; brand = brand || (/^tl-/i.test(h) ? 'tplink' : null); kind = brand === 'tplink' ? 'TP-Link switch' : 'Network switch'; }
+  else if (/archer|router|deco|omada|extender/i.test(h) || brand === 'tplink') { ic = 'gw'; brand = brand || (/archer|deco|omada/i.test(h) ? 'tplink' : null); kind = brand === 'tplink' ? 'TP-Link router' : 'Router / AP'; }
   else if (/tv|bravia|roku|firetv|chromecast/.test(h)) { ic = 'tv'; kind = 'TV'; brand = brand || null; }
   else if (/espressif|esp_|esp-/.test(h)) { ic = 'iot'; brand = 'espressif'; kind = 'Smart-home device'; }
-  else if (/zhimi|xiaomi|mi-|yeelink|lumi/.test(h)) { ic = 'iot'; brand = 'xiaomi'; kind = 'Xiaomi device'; }
+  else if (/zhimi|xiaomi|mi-|yeelink|lumi/.test(h) || brand === 'xiaomi') { ic = 'iot'; brand = 'xiaomi'; kind = 'Xiaomi device'; }
   else if (/^ps[345]|playstation/.test(h) || apps.has('PlayStation') || /playstation\.(net|com)/.test(doms)) { ic = 'tv'; brand = 'playstation'; kind = /ps5/.test(h + ' ' + doms) ? 'PlayStation 5' : /ps4/.test(h + ' ' + doms) ? 'PlayStation 4' : 'PlayStation'; byDom = !h; }
   else if (brand === 'tuya') { ic = 'iot'; kind = 'Tuya smart device'; }
   else if (brand === 'tcl') { ic = 'tv'; kind = 'TCL TV'; }
-  else if (brand === 'tplink') { ic = 'gw'; kind = 'TP-Link router'; }
   else {
     guess = true;
     if ((apps.has('iCloud') || apps.has('Apple')) && !/gstatic|android/.test(doms)) { brand = 'apple'; ic = 'phone'; kind = 'Likely an Apple device'; }
