@@ -10,6 +10,5 @@ shots/
 __pycache__/
 .DS_Store
 ._*
-router/geo.bin
 node_modules/
 .cf/

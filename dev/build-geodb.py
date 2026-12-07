@@ -55,6 +55,7 @@ ORGS = {
     'Vodafone Idea': [55410, 38266],
     'BSNL': [9829],
     'ACT': [24309],
+    'Excitel': [133982],
     'Hathway': [17488],
     'Xiaomi': [59019],
     'Samsung': [9644, 38644],
