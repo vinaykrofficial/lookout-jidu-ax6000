@@ -77,7 +77,7 @@ function mdKind(md) {
   return null;
 }
 function classify(d) {
-  const h = (d.name || d.host || '').toLowerCase();
+  const h = (d.name || (d.md && d.md.n) || d.host || '').toLowerCase();
   const apps = new Set((d.apps || []).map(a => a[0]));
   const doms = (d.doms || []).map(x => x[0]).join(' ');
   let ic = 'unknown', brand = OUI[(d.mac || '').slice(0, 8)] || null, kind = 'Unknown device', guess = false, byDom = false;

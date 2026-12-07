@@ -1842,8 +1842,9 @@ end
 local MDNS_SVC = { airplay = "_airplay._tcp.local", raop = "_raop._tcp.local", cast = "_googlecast._tcp.local",
   companion = "_companion-link._tcp.local", homekit = "_hap._tcp.local", spotify = "_spotify-connect._tcp.local",
   info = "_device-info._tcp.local", printer = "_ipp._tcp.local", firetv = "_amzn-wplay._tcp.local",
-  androidtv = "_androidtvremote2._tcp.local" }
-local mdns = { byip = {}, last = -1e9 }
+  androidtv = "_androidtvremote2._tcp.local", workstation = "_workstation._tcp.local", smb = "_smb._tcp.local",
+  http = "_http._tcp.local", miio = "_miio._udp.local" }
+local mdns = { byip = {}, last = -1e9, nblast = -1e9, ssdpgot = {} }
 local function dnsname(d, i)
   local parts, ret = {}, nil
   for _ = 1, 40 do
@@ -1872,8 +1873,15 @@ local function mdns_parse(d, ip)
     if ty == 12 then
       local inst = dnsname(d, rd)
       for k, svc in pairs(MDNS_SVC) do
-        if nm == svc and inst and #inst > #svc + 1 then e.s[k] = true; e.nm[k] = inst:sub(1, #inst - #svc - 1) end
+        if nm == svc and inst and #inst > #svc + 1 then
+          local clean = inst:sub(1, #inst - #svc - 1):gsub("%s*%[%x%x:%x%x:%x%x:%x%x:%x%x:%x%x%]$", "")
+          if clean ~= "" then e.s[k] = true; e.nm[k] = clean end
+        end
       end
+    elseif ty == 1 and rl == 4 then
+      local aip = string.format("%d.%d.%d.%d", d:byte(rd, rd + 3))
+      local h = aip == ip and nm and nm:match("^([^%.]+)%.local$")
+      if h and h:sub(1, 1) ~= "_" then e.host = h:sub(1, 48) end
     elseif ty == 16 then
       local k = rd
       while k < rd + rl do
@@ -1889,7 +1897,44 @@ local function mdns_parse(d, ip)
     end
     i = rd + rl
   end
-  if next(e.s) or e.m or e.md or e.fn then e.ts = os.time(); mdns.byip[ip] = e end
+  if next(e.s) or e.m or e.md or e.fn or e.host then e.ts = os.time(); mdns.byip[ip] = e end
+end
+function mdns.ssdp_probe(ip, loc)
+  if mdns.ssdpgot[ip] then return end
+  mdns.ssdpgot[ip] = true
+  if not loc or not loc:match("^https?://[%w%.%-%:]+/") then return end
+  local cmd
+  if sh("command -v curl") ~= "" then cmd = "curl -fsSL --connect-timeout 1 --max-time 1 '" .. loc:gsub("'", "") .. "'"
+  elseif sh("command -v uclient-fetch") ~= "" then cmd = "uclient-fetch -qO- -T 1 '" .. loc:gsub("'", "") .. "'"
+  else return end
+  local xml = sh(cmd)
+  if not xml or xml == "" then return end
+  local fn = xml:match("<friendlyName>([^<]+)</friendlyName>")
+  local mf = xml:match("<manufacturer>([^<]+)</manufacturer>")
+  local md = xml:match("<modelName>([^<]+)</modelName>")
+  if fn or mf or md then
+    local e = mdns.byip[ip] or { s = {}, nm = {} }
+    if fn and fn ~= "" then e.ssdp_n = fn:gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 48) end
+    if mf and mf ~= "" then e.mf = e.mf or mf:gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 32) end
+    if md and md ~= "" then e.md = e.md or md:gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 48) end
+    e.ts = os.time(); mdns.byip[ip] = e
+  end
+end
+function mdns.nbns_parse(d, ip)
+  if #d < 57 then return end
+  local n = d:byte(57) or 0
+  if n == 0 or n > 32 or #d < 57 + n * 18 then return end
+  for k = 0, n - 1 do
+    local off = 58 + k * 18
+    local nm = d:sub(off, off + 14):gsub("%s+$", ""):gsub("[%z\1-\31]", "")
+    local sfx = d:byte(off + 15) or 0
+    local flg = d:byte(off + 16) or 0
+    if sfx == 0 and flg < 128 and nm ~= "" and nm ~= "__MSBROWSE__" then
+      local e = mdns.byip[ip] or { s = {}, nm = {} }
+      e.nb = nm:sub(1, 48); e.ts = os.time(); mdns.byip[ip] = e
+      return
+    end
+  end
 end
 local function mdns_tick(t)
   if not mdns.sock then
@@ -1897,10 +1942,36 @@ local function mdns_tick(t)
     if not s or not s:bind(ow.lan_ip, 0) then mdns.last = t; return end
     s:setblocking(false); mdns.sock = s
   end
+  if not mdns.ssdp then
+    local s = nixio.socket("inet", "dgram")
+    if s and s:bind(ow.lan_ip, 0) then s:setblocking(false); mdns.ssdp = s elseif s then s:close() end
+  end
+  if not mdns.nb then
+    local s = nixio.socket("inet", "dgram")
+    if s and s:bind(ow.lan_ip, 0) then s:setblocking(false); mdns.nb = s elseif s then s:close() end
+  end
   for _ = 1, 60 do
     local d, ip = mdns.sock:recvfrom(9000)
     if not d then break end
     if ip and ip:match("^%d+%.%d+%.%d+%.%d+$") then pcall(mdns_parse, d, ip) end
+  end
+  if mdns.ssdp then
+    local fetched = 0
+    for _ = 1, 30 do
+      local d, ip = mdns.ssdp:recvfrom(4096)
+      if not d then break end
+      if ip and ip:match("^%d+%.%d+%.%d+%.%d+$") then
+        local loc = d:match("[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:%s*([^\r\n]+)")
+        if loc and fetched < 2 and not mdns.ssdpgot[ip] then fetched = fetched + 1; pcall(mdns.ssdp_probe, ip, loc) end
+      end
+    end
+  end
+  if mdns.nb then
+    for _ = 1, 30 do
+      local d, ip = mdns.nb:recvfrom(2048)
+      if not d then break end
+      if ip and ip:match("^%d+%.%d+%.%d+%.%d+$") then pcall(mdns.nbns_parse, d, ip) end
+    end
   end
   if t - mdns.last >= 900 then
     mdns.last = t
@@ -1910,8 +1981,16 @@ local function mdns_tick(t)
     -- touch data/mdns.off to stop asking (devices keep the names they already gave)
     if not readf(DATA .. "/mdns.off") then
       mdns.sock:sendto("\0\0\0\0\0" .. string.char(n) .. "\0\0\0\0\0\0" .. table.concat(q), "224.0.0.251", 5353)
+      if mdns.ssdp then
+        mdns.ssdp:sendto("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: ssdp:all\r\n\r\n", "239.255.255.250", 1900)
+      end
     end
-    for ip, e in pairs(mdns.byip) do if os.time() - e.ts > 86400 then mdns.byip[ip] = nil end end
+    for ip, e in pairs(mdns.byip) do if os.time() - e.ts > 86400 then mdns.byip[ip] = nil; mdns.ssdpgot[ip] = nil end end
+  end
+  if mdns.nb and ow.nb_targets and t - mdns.nblast >= 300 and not readf(DATA .. "/mdns.off") then
+    mdns.nblast = t
+    local pkt = string.char(0x81, 0x42, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x20) .. "CK" .. string.rep("A", 30) .. string.char(0, 0, 0x21, 0, 1)
+    for _, ip in ipairs(ow.nb_targets) do mdns.nb:sendto(pkt, ip, 137) end
   end
 end
 local function mdns_info(ip)
@@ -1921,7 +2000,7 @@ local function mdns_info(ip)
   for k in pairs(e.s) do s[#s + 1] = k end
   table.sort(s)
   -- Spotify Connect instance names are often IDs like "SpZc-528CC6", so they never name a device
-  local n = e.fn or e.nm.airplay or e.nm.companion or e.nm.info or e.nm.homekit
+  local n = e.fn or e.ssdp_n or e.nb or e.nm.airplay or e.nm.companion or e.nm.info or e.nm.homekit or e.nm.workstation or e.nm.smb or e.nm.http or e.nm.miio or e.host
   if not n and e.nm.raop then n = e.nm.raop:match("@(.+)$") end
   return { n = n, m = e.m or e.md, mf = e.mf, s = s }
 end
@@ -2229,6 +2308,13 @@ local function step()
   -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
   if tickn % 30 == 1 or #rad == 0 or (#rad < 2 and tickn % 3 == 0) then rad = radios() end
   mac2ip, ip2mac = arp(); ip2mac_g = ip2mac
+  do
+    local nb = {}
+    for _, ip in pairs(mac2ip) do
+      if not ip2name[ip] and #nb < 16 then nb[#nb + 1] = ip end
+    end
+    ow.nb_targets = nb
+  end
   local v6dev = {}
   for v6, n in pairs(v6map) do for ip, n4 in pairs(ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
 
