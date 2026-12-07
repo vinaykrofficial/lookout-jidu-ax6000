@@ -12,6 +12,7 @@ const ICON = {
   iot:'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
   unknown:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>',
   radio:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/>',
+  eth:'<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9v3M12 9v3M16 9v3M9 19v-3h6v3"/>',
   gw:'<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6 12h.01M9 12h.01"/>',
   globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   p2p:'<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7.3 8.2l3.4 7.6M16.7 8.2l-3.4 7.6"/>',
@@ -108,7 +109,7 @@ const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.b
 
 /* ---------- state ---------- */
 const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
-const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true }, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };
+const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true, wired: true }, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false, keyTried = false;
 try { const v = JSON.parse(localStorage.getItem('nd_ui') || '{}'); if (VIEWS.includes(v.view)) S.view = v.view; if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); } catch (e) {}
@@ -188,7 +189,7 @@ $('clist').addEventListener('pointerleave', () => { overList = false; if (D && S
 function prep() {
   D.devices = D.devices || []; D.offline = D.offline || []; D.radios = D.radios || []; D.hist = D.hist || {}; D.wan = D.wan || {}; D.router = D.router || {};
   D.dns = Object.assign({ today: 0, cached: 0, fwd: 0, fail: 0, apps: [] }, D.dns);
-  D.devices.forEach(d => { d._c = classify(d); d.down = d.down || 0; d.up = d.up || 0; d._t = d.down + d.up; d.me = !!D.you && d.ip === D.you; d._s = EMA[d.mac] = EMA[d.mac] == null ? d._t : EMA[d.mac] * .6 + d._t * .4; d.band = String(d.band) === '5' ? '5' : '2.4'; d.offline = false; });
+  D.devices.forEach(d => { d._c = classify(d); d.down = d.down || 0; d.up = d.up || 0; d._t = d.down + d.up; d.me = !!D.you && d.ip === D.you; d._s = EMA[d.mac] = EMA[d.mac] == null ? d._t : EMA[d.mac] * .6 + d._t * .4; d.band = (d.wired || d.band === 'wired') ? 'wired' : (String(d.band) === '5' ? '5' : '2.4'); d.offline = false; });
   D.offline.forEach(d => { d._c = classify(d); d._t = 0; d.offline = true; });
   D.byMac = {}; D.devices.concat(D.offline).forEach(d => D.byMac[d.mac] = d);
   redactNames();
@@ -488,7 +489,8 @@ function drawWho() {
   $('tDev').style.setProperty('--n', nd);
   put('tDn', devs.length ? 'download speed now' : '');
   put('tDev', top.map(d => { const idle = d.down < IDLE_BPS, lk = likelyApp(d), lb = esc(d._c.label);
-    return `<button class="tile${idle ? ' idle' : ''}" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (this device)' : ''}<br>↓ ${mbps(d.down)} ↑ ${mbps(d.up)} Mbps${lk ? `<br>${lk[1]} ${esc(lk[0])}, probably` : ''}<br>${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}`)}"><span class="sq dv">${devIcon(d, 22)}${d.me ? '<i class="you">You</i>' : ''}${lk ? appTile(lk[0], 12, 'badge') : ''}</span><span class="v">${idle ? 'idle' : mbps(d.down) + ' Mbps'}</span><span class="nm">${lb}</span></button>`; }).join('') || '<span class="note" style="grid-column:1 / -1">No devices online.</span>');
+    const via = d.band === 'wired' ? `Wired (${esc(d.port || 'LAN')})` : `${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}`;
+    return `<button class="tile${idle ? ' idle' : ''}" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (this device)' : ''}<br>↓ ${mbps(d.down)} ↑ ${mbps(d.up)} Mbps${lk ? `<br>${lk[1]} ${esc(lk[0])}, probably` : ''}<br>${via}`)}"><span class="sq dv">${devIcon(d, 22)}${d.me ? '<i class="you">You</i>' : ''}${lk ? appTile(lk[0], 12, 'badge') : ''}</span><span class="v">${idle ? 'idle' : mbps(d.down) + ' Mbps'}</span><span class="nm">${lb}</span></button>`; }).join('') || '<span class="note" style="grid-column:1 / -1">No devices online.</span>');
   // apps: how many devices have a live connection to each; the decayed lookup count only breaks ties
   const q = D.dns, look = Object.fromEntries(q.apps || []), agg = {};
   devs.forEach(d => ((d.using && d.using.apps) || []).forEach(([n, c]) => { if (c > 0) (agg[n] = agg[n] || []).push(d._c.label); }));
@@ -501,7 +503,7 @@ function drawWho() {
 
 /* 4. Wi-Fi: retries per device, four health checks, every device along the signal axis */
 function drawWifi() {
-  const devs = D.devices, q = D.dns, n = devs.length, pct = (a, b) => b ? a / b * 100 : 100;
+  const devs = D.devices.filter(d => d.band !== 'wired'), q = D.dns, n = devs.length, pct = (a, b) => b ? a / b * 100 : 100;
   const good = devs.filter(d => d.sig > -70).length, fast = devs.filter(d => (d.link_tx || 0) >= 100).length, ipok = devs.filter(d => d.ip).length, weak = devs.filter(d => d.sig <= -70).length;
   const dnsok = q.fwd + q.cached ? pct(q.fwd + q.cached - q.fail, q.fwd + q.cached) : 100;
   const all = Math.round((pct(good, n) + pct(fast, n) + pct(ipok, n) + dnsok) / 4), g = v => v >= 90 ? 'ok' : v >= 50 ? 'slow' : 'drop';   // amber for partial, red only when under half
@@ -523,7 +525,7 @@ function drawWifi() {
 }
 function drawRetry() {
   // one row per band on a shared scale; one dot per device, so one device still reads as a position on the scale
-  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = D.devices;
+  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = D.devices.filter(d => d.band !== 'wired');
   put('wRet', '<span></span>' + LB.map(l => `<span class="h">${l}</span>`).join('') + D.radios.map(x => { const b = bandOf(x), ds = devs.filter(d => d.band === b);
     return `<span class="bn">${b} GHz</span>` + TH.map((t, i) => { const a = ds.filter(d => (d.retry || 0) >= t && (i === 6 || (d.retry || 0) < TH[i + 1])), cls = i >= 5 ? ' d' : i >= 2 ? ' s' : '', show = a.slice(0, a.length > 8 ? 7 : 8);
       return `<span class="c${a.length ? ' on' : ''}${cls}" role="img" aria-label="${b} GHz, ${LB[i]} retries: ${plural(a.length, 'device')}">${show.map(d => `<i tabindex="0" data-tip="${esc(`<b>${esc(d._c.label)}</b><br>${(d.retry || 0).toFixed(1)}% of packets resent, ${b} GHz`)}"></i>`).join('')}${a.length > show.length ? `<span style="font-size:8px">+${a.length - show.length}</span>` : ''}</span>`; }).join(''); }).join(''));
@@ -584,12 +586,13 @@ function drawFilters() {
   const devs = D.devices;
   $('fOn').textContent = devs.length; $('fOff').textContent = D.offline.length;
   $('f5').textContent = devs.filter(d => d.band === '5').length; $('f24').textContent = devs.filter(d => d.band === '2.4').length;
+  $('fW').textContent = devs.filter(d => d.band === 'wired').length;
   const kinds = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => kinds[d._c.kind] = (kinds[d._c.kind] || 0) + 1);
   const html = Object.entries(kinds).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `<label><input type="checkbox" data-type="${esc(k)}" ${S.types[k] !== false ? 'checked' : ''}>${esc(k)} <span>${n}</span></label>`).join('');
   if (drawFilters.h !== html) $('fType').innerHTML = drawFilters.h = html;
   document.querySelectorAll('#fpane input[data-status]').forEach(i => i.checked = S.status[i.dataset.status]);
   document.querySelectorAll('#fpane input[data-band]').forEach(i => i.checked = S.bands[i.dataset.band]);
-  const n = (!S.status.on) + S.status.off + (!S.bands['5']) + (!S.bands['2.4']) + Object.values(S.types).filter(v => v === false).length;
+  const n = (!S.status.on) + S.status.off + (!S.bands['5']) + (!S.bands['2.4']) + (!S.bands.wired) + Object.values(S.types).filter(v => v === false).length;
   $('fToggle').textContent = n ? `Filters (${n})` : 'Filters'; $('fToggle').setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
   $('v-clients').classList.toggle('fopen', S.fopen); $('v-clients').classList.toggle('showd', S.md);
 }
@@ -654,7 +657,8 @@ function drawDetail() {
   const W = 1000, H = 110;
   const line = (a, f, cls) => a.length > 1 ? `<path d="${a.map((v, i) => `${i ? 'L' : 'M'}${(W - (a.length - 1 - i) * (W / 95)).toFixed(1)} ${(H - 6 - f(v) * (H - 16)).toFixed(1)}`).join(' ')}" class="${cls}"/>` : '';
   const am = Math.max(1, ...act);
-  const health = act.length > 1 ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Signal and activity, last 24 hours">${line(act, v => v / am, 'ln-d') + line(sig, v => v ? Math.min(1, Math.max(0, (v + 90) / 60)) : 0, 'ln-g')}</svg>`
+  const wired = d.band === 'wired';
+  const health = act.length > 1 ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${wired ? 'Activity' : 'Signal and activity'}, last 24 hours">${line(act, v => v / am, 'ln-d') + (wired ? '' : line(sig, v => v ? Math.min(1, Math.max(0, (v + 90) / 60)) : 0, 'ln-g'))}</svg>`
     : '<p>The 24-hour chart fills in every 15 minutes.</p>';
   const evs = (D.events || []).filter(e => e[1] === d.mac).slice(-30).reverse();
   const warnI = '<svg class="warn" viewBox="0 0 24 24" aria-label="Warning"><path d="M12 3 2 21h20L12 3zM12 10v4M12 17.5h.01"/></svg>';
@@ -672,13 +676,16 @@ function drawDetail() {
       <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : ''}</p>${mdLine(d.md)}</div></div>
       <div class="dstats">
         <span>Download<b>${d.offline ? '—' : mbps(d.down) + ' Mbps'}</b></span><span>Upload<b>${d.offline ? '—' : mbps(d.up) + ' Mbps'}</b></span>
-        <span>Signal<b class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig ? d.sig + ' dBm' : '—'}</b></span><span>Link<b>${d.link_tx ? Math.round(d.link_tx) + ' Mbps' : '—'}</b></span>
+        ${wired ? `<span>Connection<b>Ethernet</b></span><span>Port<b>${d.offline ? '—' : esc(d.port || 'LAN')}</b></span>`
+          : `<span>Signal<b class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig ? d.sig + ' dBm' : '—'}</b></span><span>Link<b>${d.link_tx ? Math.round(d.link_tx) + ' Mbps' : '—'}</b></span>`}
       </div>
     </div>
     <div class="card path" role="group" aria-label="Path to the internet">
       ${hop(devIcon(d), esc(d._c.label), esc(d.ip || '—'), `<span class="mono">${esc(d.mac)}</span>${isRandom(d.mac) ? ' (private)' : ''}`)}
-      <div class="wire dash"><span>${d.link_tx ? Math.round(d.link_tx) + ' Mbps' : ''}</span></div>
-      ${d.offline ? hop(svgI('radio'), 'Wi-Fi', 'Not connected') : hop(svgI('radio'), `${d.band} GHz radio`, `Ch. ${esc(d.channel || r.channel || '—')}, ${esc(r.width || '—')} MHz`)}
+      <div class="wire${wired ? '' : ' dash'}"><span>${wired ? (d.offline ? '' : esc(d.port || 'LAN')) : (d.link_tx ? Math.round(d.link_tx) + ' Mbps' : '')}</span></div>
+      ${wired
+        ? hop(svgI('eth'), 'Ethernet', d.offline ? 'Not connected' : (d.port ? `Port ${esc(d.port)}` : 'LAN'))
+        : (d.offline ? hop(svgI('radio'), 'Wi-Fi', 'Not connected') : hop(svgI('radio'), `${d.band} GHz radio`, `Ch. ${esc(d.channel || r.channel || '—')}, ${esc(r.width || '—')} MHz`))}
       <div class="wire"></div>
       ${hop(svgI('gw'), esc(D.router.model || 'Router'), esc(D.router.lan_ip || ''))}
       <div class="wire"><span>${D.wan.lat && D.wan.lat.isp ? Math.round(D.wan.lat.isp) + ' ms' : ''}</span></div>
@@ -686,7 +693,7 @@ function drawDetail() {
     </div>
     ${usingNow(d)}
     <div class="card">
-      <div class="hhead"><b>Last 24 hours</b><span class="chipx"><i class="sw-g"></i>Signal</span><span class="chipx"><i class="sw-d"></i>Activity</span><span class="grow"></span><span class="dim small">${d.offline ? 'Last seen ' + ago(d.last) : 'Connected ' + (d.conn ? dur(d.conn) : d.first ? 'since ' + ago(d.first) : '')}</span></div>
+      <div class="hhead"><b>Last 24 hours</b>${wired ? '' : '<span class="chipx"><i class="sw-g"></i>Signal</span>'}<span class="chipx"><i class="sw-d"></i>Activity</span><span class="grow"></span><span class="dim small">${d.offline ? 'Last seen ' + ago(d.last) : 'Connected ' + (d.conn ? dur(d.conn) : d.first ? 'since ' + ago(d.first) : '')}</span></div>
       <div class="health">${health}</div>
       <div class="appsrow">${(d.apps || []).slice(0, 8).map(([n, c]) => `<span title="${esc(n)}: ${esc(c)} lookups">${appTile(n, 10, 'mini')}${esc(n)} <em>${esc(c)}</em></span>`).join('') || `<span class="dim">${D.dns.logging ? 'No app traffic recently.' : 'App breakdown turns on with DNS logging.'}</span>`}</div>
     </div>
@@ -712,6 +719,8 @@ function drawTopo() {
   const now = performance.now() / 1000; // negative delays keep the moving dots in phase across redraws
   const byName = (a, b) => a._c.label.localeCompare(b._c.label) || a.mac.localeCompare(b.mac);
   const groups = [['5', 'f5'], ['2.4', 'f24']].map(([b, cls]) => ({ label: b + ' GHz radio', cls, r: D.radios.find(x => bandOf(x) === b), list: D.devices.filter(d => d.band === b).sort(byName) })).filter(g => g.r || g.list.length);
+  const wiredList = D.devices.filter(d => d.band === 'wired').sort(byName);
+  if (wiredList.length) groups.push({ label: 'Wired (LAN)', cls: 'fwired', wired: true, list: wiredList });
   const gsvg = inner => `<svg width="20" height="20" viewBox="0 0 24 24" class="li">${inner}</svg>`;
   const glyphFor = d => { const br = d._c.brand && BRAND[d._c.brand];
     return br ? (br.img ? `<image href="${br.img}" width="20" height="20"/>` : `<svg width="20" height="20" viewBox="0 0 24 24"><path d="${br.p}" style="fill:${br.c}"/></svg>`) : gsvg(ICON[d._c.ic] || ICON.unknown); };
@@ -734,12 +743,12 @@ function drawTopo() {
     if (used > 1 || dropX > tx(0)) links += `<path class="link" d="M${tx(0)} ${busY} H${Math.max(dropX, tx(used - 1))}"/>`;
     g.list.forEach((d, i) => { const row = Math.floor(i / cols), c = i % cols, y = top + BUS + row * (NH + RG), yc = y + NH / 2;
       link(rp([[tx(c), row ? yc - NH - RG - R : busY], [tx(c), yc], [tx(c) + G / 2, yc]]), d._t, d.down > 50e6 ? 'fhot' : g.cls);
-      out += node(tx(c) + G / 2, y, NW, d._c.label + (d.me ? ' (you)' : ''), `${d.sig ? d.sig + ' dBm, ' : ''}↓ ${mbps(d.down)} Mbps`, glyphFor(d), d.mac); });
+      out += node(tx(c) + G / 2, y, NW, d._c.label + (d.me ? ' (you)' : ''), `${d.band === 'wired' ? (d.port ? d.port + ', ' : 'LAN, ') : d.sig ? d.sig + ' dBm, ' : ''}↓ ${mbps(d.down)} Mbps`, glyphFor(d), d.mac); });
     return top + BUS + Math.ceil(n / cols) * (NH + RG);
   };
   groups.forEach(g => g.bps = g.list.reduce((s, d) => s + d._t, 0));
   const ispName = D.wan.isp || 'ISP', isp = gsvg(ICON.globe);
-  const rsub = g => g.r ? `Ch. ${g.r.channel}, ${g.r.width} MHz, ${g.list.length} online` : `${g.list.length} online`;
+  const rsub = g => g.wired ? `Ethernet · ${g.list.length} online` : g.r ? `Ch. ${g.r.channel}, ${g.r.width} MHz, ${g.list.length} online` : `${g.list.length} online`;
   const GAP = 26, unit = NW + G, maxCols = Math.floor((cw - G / 2 - GAP * (groups.length - 1)) / unit);
   let hgt;
   if (groups.length && maxCols >= groups.length && cw >= 600) {
@@ -756,7 +765,7 @@ function drawTopo() {
     const gy = 2 * NH + 29, ry = gy + 52; hgt = ry + NH;
     groups.forEach(g => { const rcx = Math.round(bx + G + (g.cols * unit - G) / 2), my = (gy + ry) / 2;
       link(`M${cx} ${gy} C${cx} ${my + 8}, ${rcx} ${my - 8}, ${rcx} ${ry}`, g.bps, g.cls);
-      out += node(rcx - RW / 2, ry, RW, g.label, rsub(g), gsvg(ICON.radio));
+      out += node(rcx - RW / 2, ry, RW, g.label, rsub(g), gsvg(g.wired ? ICON.eth : ICON.radio));
       hgt = Math.max(hgt, block(g, bx, ry + NH, g.cols, rcx)); bx += g.cols * unit + GAP; });
   } else {
     // narrow: an indented tree, one level per step
@@ -767,7 +776,7 @@ function drawTopo() {
     let y = 2 * NH + RG + 9, prev = y; hgt = y + RG;
     groups.forEach((g, i) => { const top = (i ? hgt : y + RG), yc = top + NH / 2;
       link(rp([[G / 2, i ? prev - R : y], [G / 2, yc], [G, yc]]), g.bps, g.cls); prev = yc;
-      out += node(G, top, Math.min(cw - G, Math.max(NW, RW)), g.label, rsub(g), gsvg(ICON.radio));
+      out += node(G, top, Math.min(cw - G, Math.max(NW, RW)), g.label, rsub(g), gsvg(g.wired ? ICON.eth : ICON.radio));
       hgt = Math.max(top + NH + RG, block(g, G, top + NH, cols, G + G / 2)); });
   }
   hgt = Math.ceil(hgt - RG + 2);
@@ -867,7 +876,7 @@ function drawRadioCov() {
 }
 function drawRadioDevs() {
   const UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11 12 4.5l6.5 6.5"/></svg>', DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 13l6.5 6.5 6.5-6.5"/></svg>';
-  const all = D.devices, bands = D.radios.map(bandOf);
+  const all = D.devices.filter(d => d.band !== 'wired'), bands = D.radios.map(bandOf);
   if (S.rband !== 'all' && !bands.includes(S.rband)) S.rband = 'all';
   put('rChips', [['all', 'All', all.length], ...bands.map(b => [b, b + ' GHz', all.filter(d => d.band === b).length])].map(([k, l, n]) => `<button class="chip${S.rband === k ? ' on' : ''}" data-rb="${k}" aria-pressed="${S.rband === k}">${l} <span style="opacity:.6; font-weight:400">${n}</span></button>`).join(''));
   const list = all.filter(d => S.rband === 'all' || d.band === S.rband).sort((a, b) => (a.band === b.band ? 0 : a.band === '5' ? -1 : 1) || (b.down + b.up) - (a.down + a.up) || (b.sig || -99) - (a.sig || -99) || a.mac.localeCompare(b.mac));
@@ -1117,7 +1126,7 @@ document.addEventListener('click', e => {
   if (t.closest('[data-back]')) { S.md = false; drawFilters(); $('main').scrollTop = listTop; return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
   if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
-  if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = { '5': true, '2.4': true }; S.types = {}; drawFilters.h = ''; drawFilters(); return drawList(); }
+  if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = { '5': true, '2.4': true, wired: true }; S.types = {}; drawFilters.h = ''; drawFilters(); return drawList(); }
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);

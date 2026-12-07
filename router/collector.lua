@@ -139,6 +139,172 @@ function ow.sync_block(blk)
     for mac in pairs(blk) do ipt("-A NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP") end
   end
 end
+function ow.local_macs()
+  local m = {}
+  local fs = require "nixio.fs"
+  local it = fs.dir("/sys/class/net")
+  if it then
+    for n in it do
+      local a = (readf("/sys/class/net/" .. n .. "/address") or ""):match("^(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+      if a then m[a:lower()] = true end
+    end
+  end
+  return m
+end
+function ow.ct_rates(wired_ips)
+  if not wired_ips or not next(wired_ips) then ow.ct_prev = {}; ow.ct_init = true; return end
+  local f = io.open("/proc/net/nf_conntrack", "r")
+  if not f then return end
+  local prev_ct = ow.ct_prev or {}
+  local next_ct = {}
+  local acc = ow.ip_acc or {}
+  local v6 = ow.v6dev or {}
+  local seeded = ow.ct_init
+  for line in f:lines() do
+    local s1, d1 = line:match("src=(%S+) dst=(%S+)")
+    if s1 and d1 then
+      local sdev = (wired_ips[s1] and s1) or (v6[s1] and wired_ips[v6[s1]] and v6[s1])
+      local ddev = (wired_ips[d1] and d1) or (v6[d1] and wired_ips[v6[d1]] and v6[d1])
+      local dev, is_up
+      if sdev and not ow.in_lan(d1) and not v6[d1] and not d1:match("^fe80") and not d1:match("^ff0") and d1 ~= ow.lan_ip then
+        dev, is_up = sdev, true
+      elseif ddev and not ow.in_lan(s1) and not v6[s1] and not s1:match("^fe80") and not s1:match("^ff0") and s1 ~= ow.lan_ip then
+        dev, is_up = ddev, false
+      end
+      if dev then
+        local b1, b2 = line:match("bytes=(%d+).-bytes=(%d+)")
+        local bo, br = tonumber(b1) or 0, tonumber(b2) or 0
+        local du = is_up and bo or br
+        local dd = is_up and br or bo
+        local proto = line:match("^%S+%s+%d+%s+(%a+)") or ""
+        local sp, dp = line:match("sport=(%d+) dport=(%d+)")
+        local key = proto .. "|" .. s1 .. "|" .. d1 .. "|" .. (sp or "") .. "|" .. (dp or "")
+        local prev_f = prev_ct[key]
+        local u_delta, d_delta = 0, 0
+        if prev_f then
+          u_delta = math.max(0, du - prev_f.u)
+          d_delta = math.max(0, dd - prev_f.d)
+        elseif seeded then
+          u_delta = du
+          d_delta = dd
+        end
+        local a = acc[dev]
+        if not a then a = { rxb = 0, txb = 0 }; acc[dev] = a end
+        a.rxb = a.rxb + u_delta
+        a.txb = a.txb + d_delta
+        next_ct[key] = { u = du, d = dd }
+      end
+    end
+  end
+  f:close()
+  ow.ct_prev = next_ct
+  ow.ip_acc = acc
+  ow.ct_init = true
+end
+function ow.merge_wired(st, rad, m2i, t)
+  local wifi_if = {}
+  for _, r in ipairs(rad or {}) do if r.ifname then wifi_if[r.ifname] = true end end
+  local function is_wifi_port(p)
+    return not p or wifi_if[p] or p == ow.lan_dev or p:match("^phy%d") ~= nil or p:match("^wlan%d") ~= nil or p:match("^wl%d") ~= nil
+  end
+  local function is_mcast(mac)
+    local b = tonumber(mac:sub(1, 2), 16)
+    return not b or (b % 2 == 1)
+  end
+  local own = ow.own_macs
+  ow.own_tick = (ow.own_tick or 0) + 1
+  if not own or ow.own_tick >= 30 then own = ow.local_macs(); ow.own_macs = own; ow.own_tick = 0 end
+  local lan = ow.lan_dev or "br-lan"
+
+  -- Collect neighbor reachability from ip -4 neigh so offline/failed caches are ignored
+  -- and routed/non-FDB active wired hosts are still caught.
+  local neigh_state, neigh_active = {}, {}
+  for line in sh("ip -4 neigh show dev " .. lan):gmatch("[^\n]+") do
+    local ip, mac, nst = line:match("^(%S+)%s+lladdr%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)%s+(%S+)")
+    if ip and mac and ow.in_lan(ip) then
+      mac = mac:lower()
+      neigh_state[mac] = nst
+      if nst == "REACHABLE" or nst == "DELAY" or nst == "PROBE" then
+        neigh_active[mac] = ip
+      end
+    end
+  end
+
+  local fdb, found_fdb = {}, false
+  for line in sh("bridge fdb show br " .. lan):gmatch("[^\n]+") do
+    if not line:find("permanent", 1, true) and not line:find("self", 1, true) and not line:find("static", 1, true) then
+      local mac, port = line:match("^(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)%s+dev%s+(%S+)")
+      if mac and port then
+        mac = mac:lower()
+        found_fdb = true
+        if not is_wifi_port(port) and not own[mac] and not is_mcast(mac) and not st[mac] then
+          local car = readf("/sys/class/net/" .. port .. "/carrier")
+          if not car or car:match("^%s*0") == nil then
+            if neigh_state[mac] ~= "FAILED" then
+              fdb[mac] = fdb[mac] or port
+            end
+          end
+        end
+      end
+    end
+  end
+  if not found_fdb then
+    local fs, pnames = require "nixio.fs", {}
+    local brif = "/sys/class/net/" .. lan .. "/brif"
+    local it = fs.dir(brif)
+    if it then
+      for p in it do
+        local pid = tonumber((readf(brif .. "/" .. p .. "/port_id") or ""):match("^(%S+)") or "")
+        if pid then pnames[pid % 256] = p end
+      end
+    end
+    for line in sh("brctl showmacs " .. lan):gmatch("[^\n]+") do
+      local pno, mac, loc = line:match("^%s*(%d+)%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)%s+(%S+)")
+      if pno and mac and loc ~= "yes" then
+        mac = mac:lower()
+        local port = pnames[tonumber(pno)]
+        if port and not is_wifi_port(port) and not own[mac] and not is_mcast(mac) and not st[mac] then
+          local car = readf("/sys/class/net/" .. port .. "/carrier")
+          if not car or car:match("^%s*0") == nil then
+            if neigh_state[mac] ~= "FAILED" then
+              fdb[mac] = fdb[mac] or port
+            end
+          end
+        end
+      end
+    end
+  end
+  for mac in pairs(neigh_active) do
+    if not st[mac] and not fdb[mac] and not own[mac] and not is_mcast(mac) then
+      fdb[mac] = "LAN"
+    end
+  end
+
+  local wsince = ow.wired_since or {}; ow.wired_since = wsince
+  for mac in pairs(wsince) do if not fdb[mac] then wsince[mac] = nil end end
+  local wired_ips = {}
+  for mac, port in pairs(fdb) do
+    if not wsince[mac] then wsince[mac] = t end
+    local ip = (m2i and m2i[mac]) or neigh_active[mac]
+    if ip then
+      if m2i and not m2i[mac] then m2i[mac] = ip end
+      wired_ips[ip] = true
+    end
+    st[mac] = {
+      mac = mac, wired = true, band = "wired", port = port, ifname = port,
+      conn = math.max(0, math.floor(t - wsince[mac]))
+    }
+  end
+  ow.ct_rates(wired_ips)
+  local acc = ow.ip_acc or {}
+  for mac, s in pairs(st) do
+    if s.wired then
+      local ip = (m2i and m2i[mac]) or neigh_active[mac]
+      local a = ip and acc[ip]
+      if a then s.rxb, s.txb = a.rxb, a.txb else s.rxb, s.txb = 0, 0 end
+    end
+  end
+end
 function ow.ag_paths()
   local cfg = ow.uci("adguardhome.config.config_file")
   if cfg == "" then
@@ -1710,20 +1876,23 @@ local function devices_step(t, dt, st)
   local bbs = {}
   for mac, s in pairs(st) do
     local p = prev.st and prev.st[mac]
-    local down, up = 0, 0
+    local down, up, pct = 0, 0, 0
     if p and dt > 0 then
       down = math.max(0, (s.txb or 0) - (p.txb or 0)) * 8 / dt
       up = math.max(0, (s.rxb or 0) - (p.rxb or 0)) * 8 / dt
-      local dp, dr = math.max(0, (s.txp or 0) - (p.txp or 0)), math.max(0, (s.txr or 0) - (p.txr or 0))
-      local r = live.retry[mac] or { p = 0, r = 0 }
-      r.p = r.p * 0.97 + dp; r.r = r.r * 0.97 + dr; live.retry[mac] = r
     end
-    local r = live.retry[mac]
-    local pct = (r and r.p > 20) and (r.r / (r.p + r.r) * 100) or 0
-    local bin = pct >= 35 and 1 or pct >= 25 and 2 or pct >= 20 and 3 or pct >= 15 and 4 or pct >= 10 and 5 or pct >= 5 and 6 or 7
-    retryhist[s.band][bin] = retryhist[s.band][bin] + 1
-
-    bbs[#bbs + 1] = { mac, s.band, s.sig or 0, s.inactive or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
+    if not s.wired then
+      if p and dt > 0 then
+        local dp, dr = math.max(0, (s.txp or 0) - (p.txp or 0)), math.max(0, (s.txr or 0) - (p.txr or 0))
+        local r = live.retry[mac] or { p = 0, r = 0 }
+        r.p = r.p * 0.97 + dp; r.r = r.r * 0.97 + dr; live.retry[mac] = r
+      end
+      local r = live.retry[mac]
+      pct = (r and r.p > 20) and (r.r / (r.p + r.r) * 100) or 0
+      local bin = pct >= 35 and 1 or pct >= 25 and 2 or pct >= 20 and 3 or pct >= 15 and 4 or pct >= 10 and 5 or pct >= 5 and 6 or 7
+      if retryhist[s.band] then retryhist[s.band][bin] = retryhist[s.band][bin] + 1 end
+      bbs[#bbs + 1] = { mac, s.band, s.sig or 0, s.inactive or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
+    end
     local ip = mac2ip[mac]
     local hn = (ow.mac2name and ow.mac2name[mac]) or (ip and ip2name[ip])
     if hn and (hn:match("^Unknown_") or hn:match("^phy%d") or hn == "wlan0" or hn == "wlan1") then hn = nil end
@@ -1739,9 +1908,12 @@ local function devices_step(t, dt, st)
 
     -- events
     if not live.present[mac] then
-      if prev.st then event(mac, "join", string.format("Connected to %s at %s dBm on channel %d.", s.ssid, s.sig or "?", s.channel)) end
+      if prev.st then
+        event(mac, "join", s.wired and string.format("Connected via Ethernet (%s).", s.port or ow.lan_dev or "LAN")
+          or string.format("Connected to %s at %s dBm on channel %d.", s.ssid, s.sig or "?", s.channel))
+      end
       mdns.last = math.min(mdns.last, t - 880)  -- ask who it is in about 20 s
-      live.present[mac] = true
+      live.present[mac] = s.wired and "wired" or "wifi"
     end
     if ip and live.lastip[mac] ~= ip then
       if live.lastip[mac] then event(mac, "ip", "Got IP address " .. ip .. " from the router.") end
@@ -1778,7 +1950,8 @@ local function devices_step(t, dt, st)
     end
 
     devs[#devs + 1] = {
-      mac = mac, ip = ip, host = hn, name = names[mac], band = s.band, channel = s.channel, ssid = s.ssid,
+      mac = mac, ip = ip, host = hn, name = names[mac], band = s.band, wired = s.wired and true or nil, port = s.port,
+      channel = s.channel, ssid = s.ssid,
       sig = s.sig, link_tx = s.link_tx, link_rx = s.link_rx, inactive = s.inactive, conn = s.conn,
       down = math.floor(down), up = math.floor(up), retry = r1(pct), spark = sp,
       act = pd.act, sigh = pd.sig, first = pd.first, blocked = blocked[mac] or false,
@@ -1787,8 +1960,12 @@ local function devices_step(t, dt, st)
       md = mdns_info(ip)
     }
   end
-  for mac in pairs(live.present) do
-    if not st[mac] then live.present[mac] = nil; event(mac, "leave", "Disconnected from Wi-Fi."); BB.dirty = true end
+  for mac, kind in pairs(live.present) do
+    if not st[mac] then
+      live.present[mac] = nil
+      event(mac, "leave", kind == "wired" and "Disconnected from LAN." or "Disconnected from Wi-Fi.")
+      BB.dirty = true
+    end
   end
   bb_push(t, bbs)
   if roll then
@@ -1964,6 +2141,7 @@ local function step()
 
   local nd = netdev()
   local st = stations(rad)
+  ow.merge_wired(st, rad, mac2ip, t)
   local ctot, cidle = cpu()
   local mt, ma = meminfo()
 

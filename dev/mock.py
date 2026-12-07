@@ -46,7 +46,7 @@ MDNS = {'192.168.1.8': {'n': 'Living room TV', 'm': '55C6K', 'mf': 'TCL', 's': [
         '192.168.1.10': {'n': 'Kitchen iPad', 'm': 'iPad13,18', 's': ['companion']}}
 EVENTS = []
 for d in FX['devices']:
-    EVENTS.append([int(T0 - rnd.randint(600, 8000)), d['mac'], 'join', f"Connected to {d['ssid']} at {d['sig']} dBm on channel {d['channel']}."])
+    EVENTS.append([int(T0 - rnd.randint(600, 8000)), d['mac'], 'join', f"Connected to {d.get('ssid', 'Wi-Fi')} at {d.get('sig', '?')} dBm on channel {d.get('channel', 36)}."])
 EVENTS.append([int(T0 - 1500), 'f8:ab:05:93:25:3c', 'warn', 'Heavy download: 196 Mbps.'])
 EVENTS.append([int(T0 - 900), '3e:72:1f:cb:19:71', 'warn', 'Weak signal: -76 dBm. Link rate 144 Mbps.'])
 EVENTS.append([int(T0 - 5400), 'router', 'crash', 'Router crashed and restarted. Kernel crash in the Wi-Fi driver (rtk_wifi6), function rtw_core_upd_txreq_ts.'])
@@ -148,6 +148,7 @@ def wifi(op, body):
 def state():
     t = time.time()
     s = json.loads(json.dumps(FX))
+    s['devices'].append({'mac': '70:85:c2:4a:91:08', 'ip': '192.168.2.217', 'host': 'Workstation-PC', 'band': 'wired', 'wired': True, 'port': 'lan1'})
     s['ts'] = int(t)
     s['router']['uptime'] = int(FX['router']['uptime'] + t - T0)
     s['router']['cpu'] = round(8 + rnd.random() * 8, 1)
@@ -166,12 +167,12 @@ def state():
     tot = 0
     apps = {}
     for d in s['devices']:
-        base = {'192.168.1.11': 190e6, '192.168.1.5': 3e6, '192.168.1.8': 6e6, '192.168.1.13': 1.5e6}.get(d['ip'], 2e4 + rnd.random() * 3e5)
+        base = {'192.168.1.11': 190e6, '192.168.1.5': 3e6, '192.168.1.8': 6e6, '192.168.1.13': 1.5e6, '192.168.2.217': 45e6}.get(d['ip'], 2e4 + rnd.random() * 3e5)
         d['down'] = int(base * (0.85 + rnd.random() * .3)); d['up'] = int(d['down'] * .05)
         tot += d['down']
         d['spark'] = [round(base * (0.8 + rnd.random() * .4) / 1e6, 2) for _ in range(30)]
         d['act'] = [round(max(0, (base / 1e6) * (0.2 + rnd.random()) * (1 if rnd.random() < .7 else .1)), 2) for _ in range(96)]
-        d['sigh'] = [d['sig'] + rnd.randint(-4, 4) for _ in range(96)]
+        d['sigh'] = [d['sig'] + rnd.randint(-4, 4) for _ in range(96)] if d.get('sig') else []
         d['name'] = names.get(d['mac']); d['blocked'] = blocked.get(d['mac'], False)
         doms = DOMS.get(d['ip'], [])
         d['doms'] = [[k, v] for k, v in doms]

@@ -197,7 +197,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 @media (max-width:600px){ .ugrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
 .chipx{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 9px; border-radius:6px; background:var(--soft); color:var(--t2); font-size:12px; white-space:nowrap}
 .chipx i{width:10px; height:3px; border-radius:2px}
-.chipx .sw-g{background:var(--green)} .chipx .sw-d{background:var(--blue)} .chipx .sw-c{background:var(--cyan)} .chipx .sw-y{background:var(--yellow)}
+.chipx .sw-g{background:var(--green)} .chipx .sw-d{background:var(--blue)} .chipx .sw-c{background:var(--cyan)} .chipx .sw-w{background:var(--green)} .chipx .sw-y{background:var(--yellow)}
 .health{position:relative; margin:6px 14px 0; height:112px}
 .health svg{display:block; width:100%; height:100%}
 .health p{position:absolute; inset:0; margin:0; display:grid; place-items:center; text-align:center; color:var(--t3)}
@@ -241,7 +241,7 @@ svg.topo{display:block}
 .node:focus{outline:none} .node:focus-visible rect{stroke:var(--blue); stroke-width:2}
 .link{fill:none; stroke:var(--line-2); stroke-width:1.5}
 .flow{fill:none; stroke-width:2; stroke-linecap:round; stroke-dasharray:2 10; animation:dash linear infinite}
-.flow.f5{stroke:var(--blue)} .flow.f24{stroke:var(--cyan)} .flow.fhot{stroke:var(--yellow)}
+.flow.f5{stroke:var(--blue)} .flow.f24{stroke:var(--cyan)} .flow.fwired{stroke:var(--green)} .flow.fhot{stroke:var(--yellow)}
 @keyframes dash{to{stroke-dashoffset:-48}}
 .log tr.new td{animation:flash 1.4s ease-out}
 @keyframes flash{from{background:var(--blue-soft)}}
@@ -471,7 +471,7 @@ dialog::backdrop{background:var(--shade)}
         <div class="pane filters" id="fpane">
           <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
           <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
-          <div class="fgroup"><h4>Connection</h4><label><input type="checkbox" data-band="5" checked>5 GHz <span id="f5"></span></label><label><input type="checkbox" data-band="2.4" checked>2.4 GHz <span id="f24"></span></label></div>
+          <div class="fgroup"><h4>Connection</h4><label><input type="checkbox" data-band="5" checked>5 GHz <span id="f5"></span></label><label><input type="checkbox" data-band="2.4" checked>2.4 GHz <span id="f24"></span></label><label><input type="checkbox" data-band="wired" checked>Wired (LAN) <span id="fW"></span></label></div>
           <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
         </div>
         <div class="pane list">
@@ -485,7 +485,7 @@ dialog::backdrop{background:var(--shade)}
       <!-- TOPOLOGY -->
       <section class="view" id="v-topo" aria-label="Topology">
         <div class="vh"><h1>Topology</h1><span class="dim">Moving dots show live traffic. Select a device for details.</span>
-          <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
+          <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx"><i class="sw-w"></i>Wired</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
         <div class="card" id="topoBox"><svg class="topo" id="topo" role="group" aria-label="Network map"><g id="topoL"></g><g id="topoN"></g></svg></div>
       </section>
 
