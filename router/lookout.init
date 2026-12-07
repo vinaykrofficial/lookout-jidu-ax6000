@@ -29,8 +29,8 @@ start_service() {
 	config_get bind_ip main bind_ip ''
 	config_get wan_if main wan_if ''
 	config_get lan_if main lan_if ''
-	config_get isp_name main isp_name 'JioFiber'
-	config_get isp_org main isp_org 'Jio'
+	config_get isp_name main isp_name ''
+	config_get isp_org main isp_org ''
 	config_get home_cc main home_cc 'IN'
 	config_get ssh_guard main ssh_guard '1'
 

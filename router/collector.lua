@@ -29,7 +29,7 @@ local function r1(x) return math.floor(x * 10 + 0.5) / 10 end
 local function r2(x) return math.floor(x * 100 + 0.5) / 100 end
 
 ---------------------------------------------------------------- OpenWrt platform helpers
-local ow = { lan_dev = "br-lan", lan_ip = "192.168.2.1", lan_mask = 24, wan_dev = "wan", isp_name = "JioFiber", isp_org = "Jio", port = 8080 }
+local ow = { lan_dev = "br-lan", lan_ip = "192.168.2.1", lan_mask = 24, wan_dev = "wan", isp_name = "ISP", isp_org = "", isp_auto = true, port = 8080 }
 function ow.uci(k) return (sh("uci -q get " .. k):gsub("^%s+", ""):gsub("%s+$", "")) end
 function ow.ip4n(s)
   local a, b, c, d = tostring(s or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
@@ -58,10 +58,23 @@ function ow.init()
     ow.fw = "OpenWrt"
   end
   if not ow.model or ow.model == "" then ow.model = "Jidu AX6000 (Model 6411)" end
-  local env_isp = os.getenv("ND_ISP_NAME") or ow.uci("lookout.main.isp_name")
-  local env_org = os.getenv("ND_ISP_ORG") or ow.uci("lookout.main.isp_org")
-  if env_isp ~= "" then ow.isp_name = env_isp end
-  if env_org ~= "" then ow.isp_org = env_org end
+  local env_isp = os.getenv("ND_ISP_NAME")
+  if not env_isp or env_isp == "" then env_isp = ow.uci("lookout.main.isp_name") end
+  local env_org = os.getenv("ND_ISP_ORG")
+  if not env_org or env_org == "" then env_org = ow.uci("lookout.main.isp_org") end
+  if env_isp ~= "" and env_isp:lower() ~= "auto" then
+    ow.isp_name = env_isp
+    ow.isp_org = (env_org ~= "" and env_org:lower() ~= "auto") and env_org or env_isp
+    ow.isp_auto = false
+  else
+    ow.isp_auto = true
+    local c = loadjson(RUN .. "/isp.json", nil)
+    if type(c) == "table" and c.name and c.name ~= "" then
+      ow.isp_cache = c
+      ow.isp_name = c.name
+      ow.isp_org = c.org or c.name
+    end
+  end
   local env_port = tonumber(os.getenv("ND_PORT") or ow.uci("lookout.main.port") or "")
   if env_port and env_port > 0 then ow.port = env_port end
   ow.has_nft = sh("command -v nft") ~= ""
@@ -123,6 +136,70 @@ function ow.refresh_net()
         break
       end
     end
+  end
+end
+function ow.fetch_json(url)
+  if not ow.fetcher then
+    if sh("command -v curl") ~= "" then ow.fetcher = "curl"
+    elseif sh("command -v uclient-fetch") ~= "" then ow.fetcher = "uclient-fetch"
+    elseif sh("command -v wget") ~= "" then ow.fetcher = "wget"
+    else ow.fetcher = "none" end
+  end
+  local cmd
+  if ow.fetcher == "curl" then cmd = "curl -fsSL --connect-timeout 2 --max-time 4 '" .. url .. "'"
+  elseif ow.fetcher == "uclient-fetch" then cmd = "uclient-fetch -qO- -T 4 '" .. url .. "'"
+  elseif ow.fetcher == "wget" then cmd = "wget -qO- -T 4 '" .. url .. "'"
+  else return nil end
+  local raw = sh(cmd)
+  if not raw or raw == "" then return nil end
+  local ok, d = pcall(jsonc.parse, raw)
+  return ok and type(d) == "table" and d or nil
+end
+function ow.norm_isp(raw_isp, raw_org, raw_as)
+  local cand = (raw_isp and raw_isp ~= "" and raw_isp) or (raw_org and raw_org ~= "" and raw_org) or (raw_as or "")
+  cand = tostring(cand):gsub("^AS%d+%s+", ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if cand == "" then return nil, nil end
+  local low = (tostring(raw_isp or "") .. " " .. tostring(raw_org or "") .. " " .. tostring(raw_as or "")):lower()
+  if low:find("excitel", 1, true) then return "Excitel", "Excitel" end
+  if low:find("reliance jio", 1, true) or low:find("jiofiber", 1, true) then return "JioFiber", "Jio" end
+  if low:find("airtel", 1, true) or low:find("bharti", 1, true) then return "Airtel", "Airtel" end
+  if low:find("atria convergence", 1, true) or low:match("%f[%a]act%f[%A]") then return "ACT Fibernet", "ACT" end
+  if low:find("bsnl", 1, true) or low:find("bharat sanchar", 1, true) then return "BSNL", "BSNL" end
+  if low:find("tata play", 1, true) or low:find("tata teleservices", 1, true) or low:find("tata communications", 1, true) then return "Tata Play Fiber", "Tata" end
+  if low:find("hathway", 1, true) then return "Hathway", "Hathway" end
+  if low:find("vodafone", 1, true) then return "Vi", "Vi" end
+  if low:find("tikona", 1, true) then return "Tikona", "Tikona" end
+  if low:find("you broadband", 1, true) then return "YOU Broadband", "YOU Broadband" end
+  if low:find("alliance broadband", 1, true) then return "Alliance Broadband", "Alliance" end
+  local short = cand:gsub("%s+Private Limited$", ""):gsub("%s+Pvt%.?%s*Ltd%.?$", ""):gsub("%s+Limited$", ""):gsub("%s+Ltd%.?$", ""):gsub("%s+Inc%.?$", ""):gsub("%s+LLC$", ""):gsub("%s+Corp%.?$", ""):gsub(",+$", ""):gsub("%s+$", "")
+  if short == "" then short = cand end
+  return short, short
+end
+function ow.detect_isp(t)
+  if not ow.isp_auto then return end
+  local c = ow.isp_cache
+  local need = not c or (ow.wan_ip and c.wan_ip and c.wan_ip ~= ow.wan_ip) or ((t or 0) - (c.ts or 0) >= 21600)
+  if not need or (t - (ow.isp_try or 0) < 50) then return end
+  ow.isp_try = t
+  local ri, ro, ra, pub_ip, cc
+  local d = ow.fetch_json("http://ip-api.com/json/?fields=status,isp,org,as,countryCode,query")
+  if d and d.status == "success" then
+    ri, ro, ra, pub_ip, cc = d.isp, d.org, d.as, d.query, d.countryCode
+  else
+    d = ow.fetch_json("https://ipwho.is/")
+    if d and d.success then
+      local cn = type(d.connection) == "table" and d.connection or {}
+      ri, ro, pub_ip, cc = cn.isp, cn.org, d.ip, d.country_code
+    else
+      d = ow.fetch_json("https://ipinfo.io/json")
+      if d and d.org then ro, pub_ip, cc = d.org, d.ip, d.country end
+    end
+  end
+  local name, org = ow.norm_isp(ri, ro, ra)
+  if name then
+    ow.isp_name, ow.isp_org = name, org
+    ow.isp_cache = { name = name, org = org, wan_ip = ow.wan_ip, pub_ip = pub_ip, cc = cc, ts = math.floor(t) }
+    writef(RUN .. "/isp.json", jsonc.stringify(ow.isp_cache))
   end
 end
 function ow.sync_block(blk)
@@ -1419,6 +1496,7 @@ end
 -- No reply at all: registry for ordinary networks, "?U" for CDNs. Not measured yet: registry
 -- for ordinary networks, "?M" for CDNs. Approach after RIPE IPmap, CBG and HLOC.
 insq.home, insq.isp_org, insq.pr, insq.pb, insq.npb, insq.cq = os.getenv("ND_HOME_CC") or ow.uci("lookout.main.home_cc"):match("%u%u") or "IN", ow.isp_org, {}, {}, 0, {}
+function insx.set_isp(org) if org and org ~= "" then insq.isp_org = org end end
 insq.cdn = { Google = 1, Cloudflare = 1, Akamai = 1, Fastly = 1, Meta = 1, Apple = 1, Edgio = 1, CDN77 = 1, Bunny = 1 }
 insq.hdr = { Cloudflare = 1, Amazon = 1, Fastly = 1 }
 insq.near = { NP = 1, PK = 1, BD = 1, BT = 1 }
@@ -2139,7 +2217,7 @@ local function step()
   tickn = tickn + 1
   today_roll()
 
-  if tickn % 30 == 1 then ip2name, v6map = hosts(); ow.refresh_net() end
+  if tickn % 30 == 1 then ip2name, v6map = hosts(); ow.refresh_net(); ow.detect_isp(t); insx.set_isp(ow.isp_org) end
   if tickn % 10 == 1 then ow.ag_read() end
   -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
   if tickn % 30 == 1 or #rad == 0 or (#rad < 2 and tickn % 3 == 0) then rad = radios() end

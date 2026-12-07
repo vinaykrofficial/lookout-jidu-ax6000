@@ -74,6 +74,13 @@ chmod 600 "$D/key"
 if [ ! -f /etc/config/lookout ] && [ -f "$B/lookout.config" ]; then
   cp "$B/lookout.config" /etc/config/lookout
   chmod 600 /etc/config/lookout
+elif command -v uci >/dev/null 2>&1 && [ -f /etc/config/lookout ]; then
+  # Migrate legacy hardcoded JioFiber/Jio defaults to dynamic WAN ISP auto-detection
+  if [ "$(uci -q get lookout.main.isp_name)" = "JioFiber" ] && [ "$(uci -q get lookout.main.isp_org)" = "Jio" ]; then
+    uci set lookout.main.isp_name=''
+    uci set lookout.main.isp_org=''
+    uci commit lookout
+  fi
 fi
 if [ -f "$B/lookout.init" ]; then
   cp "$B/lookout.init" /etc/init.d/lookout

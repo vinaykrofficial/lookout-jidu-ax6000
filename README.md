@@ -22,13 +22,13 @@ served from OpenWrt at <code>http://192.168.2.1:8080/</code>. No extra hardware,
 - **Standalone HTTP Server (No `tcpsvd` Required)**: `httpd.lua --serve` includes a pure-Lua `nixio` preforking TCP server when busybox `tcpsvd` is absent on OpenWrt Snapshot.
 - **Native `fw4` (`nftables`) Device Blocking**: Uses an atomic `inet lookout_block` `nftables` set (`ether saddr @blocked_macs drop` at priority `-10`) with `iptables` fallback.
 - **Safe OpenWrt DNS Integration**: Removes the vendor `cf-dns.sh` overwrite and configures `dnsmasq` query logging cleanly via UCI without overriding your upstream DNS or breaking AdGuard Home.
-- **ISP & Hardware Metadata**: Reads board model, SoC, and OpenWrt firmware version dynamically via `ubus call system board`, and defaults ISP attribution to **JioFiber / Jio** (configurable in `/etc/config/lookout`).
+- **ISP & Hardware Metadata**: Reads board model, SoC, and OpenWrt firmware version dynamically via `ubus call system board`, and automatically detects your active WAN ISP / ASN provider from the router's egress IP (optionally overridable in `/etc/config/lookout`).
 - **AdGuard Home Integration & Device Name Resolution**: Detects AdGuard Home (`adguardhome.yaml` + `querylog.json`), shows AdGuard stats and settings (Protection, DNS Filtering, Safe Browsing, Parental Control, Safe Search, Query Logging, Upstream DoH presets) right in the UI, and resolves device names from OpenWrt DHCP leases, static UCI reservations, `odhcpd`, `luci-rpc`, and AdGuard clients.
 
 ## Screenshots
 
 ### Dashboard
-Router status, JioFiber ping & throughput, traffic history, AdGuard Home stats, Wi-Fi radios, top devices, retries, and Wi-Fi health.
+Router status, auto-detected ISP ping & throughput, traffic history, AdGuard Home stats, Wi-Fi radios, top devices, retries, and Wi-Fi health.
 
 ![Dashboard](docs/dashboard.png)
 
@@ -38,7 +38,7 @@ Router status, JioFiber ping & throughput, traffic history, AdGuard Home stats, 
 ![Insights](docs/insights.png)
 
 ### Topology
-Live traffic flow from JioFiber → JioRouter AX6000 → Wi-Fi radios → connected devices.
+Live traffic flow from your ISP → JioRouter AX6000 → Wi-Fi radios & Wired (LAN) → connected devices.
 
 ![Topology](docs/topology.png)
 
@@ -109,8 +109,8 @@ config lookout 'main'
 	option bind_ip ''          # auto-detected LAN IP (e.g. 192.168.2.1)
 	option wan_if ''           # auto-detected active WAN interface
 	option lan_if ''           # auto-detected LAN bridge (e.g. br-lan)
-	option isp_name 'JioFiber'
-	option isp_org 'Jio'
+	option isp_name ''         # auto-detected from WAN IP (or set e.g. 'Excitel')
+	option isp_org ''          # auto-detected ASN org
 	option home_cc 'IN'
 	option ssh_guard '1'
 ```
