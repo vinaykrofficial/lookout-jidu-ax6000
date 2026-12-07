@@ -556,12 +556,15 @@ dialog::backdrop{background:var(--shade)}
             <div class="inset xr"><svg class="si" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--t3)" stroke-width="1.6"/><path d="M8 7.4v3.6M8 5h.01" stroke="var(--t3)" stroke-width="1.6" stroke-linecap="round"/></svg>
               <div><b>Not covered</b><small class="q">Devices using Private DNS (Android), iCloud Private Relay, or secure DNS in the browser look up names themselves, so their ads aren't blocked.</small></div></div>
           </div>
-          <div class="card2 grow">
-            <div class="th"><h2>Allowed domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
-            <form class="allowf" id="allowForm" novalidate><input class="xin" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn2" type="submit">Allow</button></form>
-            <p class="red2" id="allowErr" role="alert"></p>
-            <ul class="rows" id="allowList"></ul>
-            <div class="nod" id="allowNone" hidden>None yet.</div>
+          <div class="card2 grow" id="cardAd2">
+            <div class="th"><h2 id="ad2H">Allowed domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
+            <div id="agSettingsBody" hidden></div>
+            <div id="allowCardBody">
+              <form class="allowf" id="allowForm" novalidate><input class="xin" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn2" type="submit">Allow</button></form>
+              <p class="red2" id="allowErr" role="alert"></p>
+              <ul class="rows" id="allowList"></ul>
+              <div class="nod" id="allowNone" hidden>None yet.</div>
+            </div>
           </div>
         </div>
         <div class="scol c3">

@@ -47,7 +47,7 @@ const bandOf = r => r.band === 5 ? '5' : '2.4';
 /* ---------- device identity ---------- */
 const OUI = { '38:9b:73': 'tcl', 'd8:d6:68': 'tuya', '60:32:b1': 'tplink', '3c:f7:5d': 'airtel' };
 // hostnames read better with spaces: MacBookPro -> MacBook Pro, Family-room-TV -> Family room TV
-const prettyHost = h => h ? h.replace(/^(MacBook)(Pro|Air)/i, '$1 $2').replace(/^(iPhone|iPad|iMac)(?=[A-Z0-9])/, '$1 ').replace(/[-_]+/g, ' ').trim() : h;
+const prettyHost = h => h ? h.replace(/^(MacBook)(Pro|Air)/i, '$1 $2').replace(/^(iPhone|iPad|iMac)(?=[A-Z0-9])/, '$1 ').replace(/([a-z]{2,})(\d+)/g, '$1 $2').replace(/[-_]+/g, ' ').trim() : h;
 // what a device says about itself over mDNS (name, model, services) beats any guess
 const SVC = { airplay: 'AirPlay', raop: 'AirPlay audio', cast: 'Google Cast', homekit: 'HomeKit', spotify: 'Spotify Connect', printer: 'printing', firetv: 'Fire TV', androidtv: 'Android TV remote' };
 function mdKind(md) {
@@ -80,8 +80,8 @@ function classify(d) {
   else if (/ipad/.test(h)) { ic = 'tablet'; brand = 'apple'; kind = 'iPad'; }
   else if (/mac|imac/.test(h)) { ic = 'laptop'; brand = 'apple'; kind = 'Mac'; }
   else if (/^desktop-|^laptop-|windows/.test(h)) { ic = /^laptop-/.test(h) ? 'laptop' : 'pc'; brand = 'windows'; kind = 'Windows PC'; }
-  else if (/oneplus/.test(h)) { ic = 'phone'; brand = 'oneplus'; kind = 'OnePlus phone'; }
-  else if (/android|galaxy|redmi|pixel|vivo|oppo|realme|poco/.test(h)) { ic = 'phone'; brand = 'android'; kind = 'Android phone'; }
+  else if (/oneplus|nord/i.test(h)) { ic = 'phone'; brand = 'oneplus'; kind = /nord/i.test(h) ? 'OnePlus Nord' : 'OnePlus phone'; }
+  else if (/android|galaxy|redmi|pixel|vivo|oppo|realme|poco|nothing|iqoo|motorola|moto|^sm-/i.test(h)) { ic = 'phone'; brand = /xiaomi|redmi|poco/i.test(h) ? 'xiaomi' : 'android'; kind = 'Android phone'; }
   else if (/tv|bravia|roku|firetv|chromecast/.test(h)) { ic = 'tv'; kind = 'TV'; brand = brand || null; }
   else if (/espressif|esp_|esp-/.test(h)) { ic = 'iot'; brand = 'espressif'; kind = 'Smart-home device'; }
   else if (/zhimi|xiaomi|mi-|yeelink|lumi/.test(h)) { ic = 'iot'; brand = 'xiaomi'; kind = 'Xiaomi device'; }
@@ -212,9 +212,25 @@ function healthRows(r) {
 const syncTxt = s => !s || !s.on ? 'Off' : s.err ? `Upload failing, will retry (${esc(String(s.err).trim().split(' ').slice(1).join(' ') || 'no response')})` : s.last_ok ? `On, last upload ${ago(s.last_ok)}` : 'On, uploads once an hour';
 const ndTxt = r => { const n = r.nd || {}, ram = (n.collector_kb || 0) + (n.httpd_kb || 0) + (n.tmp_kb || 0); return ram || n.data_kb ? `${kb(ram)} RAM, ${kb(n.data_kb || 0)} of flash` : '—'; };
 
-/* ---------- ad blocker ---------- */
+/* ---------- ad blocker / AdGuard Home ---------- */
 const adPend = { on: null, at: 0 };  // show the toggle as flipped until the router confirms
+const agInstalled = () => !!(D && D.adguard && D.adguard.installed);
+const AG_PRESETS = [
+  ['cloudflare_doh', 'Cloudflare DoH', ['https://dns.cloudflare.com/dns-query']],
+  ['quad9_doh', 'Quad9 DoH', ['https://dns.quad9.net/dns-query']],
+  ['google_doh', 'Google DoH', ['https://dns.google/dns-query']],
+  ['adguard_doh', 'AdGuard DoH', ['https://dns.adguard-dns.com/dns-query']],
+  ['cloudflare_plain', 'Cloudflare Plain (1.1.1.1)', ['1.1.1.1', '1.0.0.1']],
+  ['google_plain', 'Google Plain (8.8.8.8)', ['8.8.8.8', '8.8.4.4']],
+];
+let agBusy = false;
 function adState() {
+  if (agInstalled()) {
+    const g = D.adguard;
+    const effOn = !!(g.running && g.protection);
+    if (adPend.on != null && (effOn === adPend.on || Date.now() - adPend.at > 20000)) adPend.on = null;
+    return adPend.on == null ? { ...g, on: effOn } : { ...g, on: adPend.on, busy: true };
+  }
   const a = D.adblock || { on: false, allow: [], top: [], count: 0, today: 0 };
   if (adPend.on != null && (a.on === adPend.on || Date.now() - adPend.at > 20000)) adPend.on = null;
   return adPend.on == null ? a : { ...a, on: adPend.on, busy: adPend.on && !a.count };
@@ -223,7 +239,45 @@ const adDomains = a => `${(a.count || 0).toLocaleString()} domains${a.updated ? 
 const sRow = (k, v, tip, id) => `<div${tip ? ` tabindex="0" data-k="${id}" data-tip="${tip}"` : ''}><span class="k">${k}</span><span class="v">${v}</span></div>`;   // data-k lets keep() give focus back
 const sSt = (k, t) => `${SI(k)}<span>${t}</span>`;
 const adUpd = { at: 0, focus: false };   // Update now: show it as running for a few seconds even if the router finishes between two refreshes
+function agUrl() { const g = D.adguard || {}; return `http://${D.router.lan_ip || '192.168.2.1'}:${g.web_port || 3000}/`; }
 function drawAdSettings() {
+  if (agInstalled()) {
+    const g = adState(), q = D.dns || {}, up = (g.upstreams || []);
+    $('adH2').textContent = 'AdGuard Home'; $('ad2H').textContent = 'AdGuard Home settings';
+    $('adOn2').checked = g.on; $('adOn2').disabled = agBusy;
+    $('allowCardBody').hidden = true; $('agSettingsBody').hidden = false;
+    put('alNote', g.running ? (g.doh ? 'DoH active' : esc(g.mode || '')) : 'Stopped');
+    const pct = q.today ? g.today / q.today * 100 : 0;
+    if (!g.running) put('sAdTop', `<div class="xstat"><div class="xbig">Stopped</div><div class="sub">AdGuard Home is currently stopped on the router.</div></div>`);
+    else if (!g.protection) put('sAdTop', `<div class="xstat"><div class="xbig">Paused</div><div class="sub">DNS protection is paused. Toggle the switch to re-enable filtering.</div></div>`);
+    else put('sAdTop', `<div class="duo"><div class="xstat"${g.today && q.today ? ` tabindex="0" data-k="today" data-tip="${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of today's ${q.today.toLocaleString()} lookups"` : ''}><div class="k">Blocked today</div><div class="xbig">${(g.today || 0).toLocaleString()}</div></div>
+      <div class="xstat"><div class="k">Filter lists</div><div class="xbig">${(g.filters_count || 0).toLocaleString()}</div></div></div>`);
+    const svcBtns = g.running
+      ? `<button class="btn2 ghost" data-agsvc="restart"${agBusy ? ' disabled' : ''}>Restart</button><button class="btn2 ghost" data-agsvc="stop"${agBusy ? ' disabled' : ''}>Stop</button>`
+      : `<button class="btn2 ghost" data-agsvc="start"${agBusy ? ' disabled' : ''}>Start</button>`;
+    put('sAdKv', sRow('Service', sSt(g.running ? (g.protection ? 'ok' : 'slow') : 'drop', g.running ? (g.protection ? 'Running & protecting' : 'Running (paused)') : 'Stopped') + svcBtns, '', 'agsvc')
+      + sRow('Dashboard', `<a href="${esc(agUrl())}" target="_blank" rel="noopener">Open AdGuard UI (:${esc(g.web_port || 3000)}) ↗</a>`, 'Full AdGuard Home web admin panel.', 'agui')
+      + sRow('DNS mode', `<span>${esc(g.mode || '—')} · ${esc(g.cache_mb || 4)} MB cache</span>`, 'How OpenWrt routes DNS queries to AdGuard Home.', 'agmode')
+      + sRow('Upstream DNS', `<span class="brk">${esc(up[0] || 'Default')}${up.length > 1 ? ` (+${up.length - 1})` : ''}</span>`, up.map(esc).join('<br>'), 'agup'));
+    put('sAdMsg', agBusy ? 'Applying AdGuard Home changes…' : '');
+    const curPreset = AG_PRESETS.find(([, , us]) => JSON.stringify(us) === JSON.stringify(up))?.[0] || 'custom';
+    const opts = [['filtering', 'DNS filtering', 'Filter requests against configured blocklists.'],
+      ['safebrowsing', 'Safe browsing', 'Block known malware and phishing domains.'],
+      ['parental', 'Parental control', 'Block adult domains network-wide.'],
+      ['safesearch', 'Safe search', 'Enforce SafeSearch on search engines and YouTube.'],
+      ['querylog', 'Query logging', 'Record DNS lookups for stats and app detection.']];
+    const agSig = JSON.stringify([g.filtering, g.safebrowsing, g.parental, g.safesearch, g.querylog, curPreset, agBusy]);
+    const box = $('agSettingsBody');
+    if (box.__sig !== agSig) {
+      box.__sig = agSig;
+      box.innerHTML = `<div class="kv ctl">${opts.map(([k, l, tip]) =>
+        `<div tabindex="0" data-tip="${esc(tip)}"><span class="k">${l}</span><span class="v"><label class="sw"><input type="checkbox" data-agopt="${k}"${g[k] ? ' checked' : ''}${agBusy ? ' disabled' : ''} role="switch" aria-label="${l}"><i aria-hidden="true"></i></label></span></div>`).join('')}
+        <div><span class="k">Upstream preset</span><span class="v" style="gap:6px"><select id="agUpSel" class="xin" style="height:28px;max-width:170px"${agBusy ? ' disabled' : ''}>${curPreset === 'custom' ? '<option value="custom" selected>Custom</option>' : ''}${AG_PRESETS.map(([id, nm]) => `<option value="${id}"${curPreset === id ? ' selected' : ''}>${esc(nm)}</option>`).join('')}</select><button class="btn2" id="agUpApply"${agBusy ? ' disabled' : ''}>Apply</button></span></div></div>`;
+    }
+    return;
+  }
+  $('adH2').textContent = 'Ad blocker'; $('ad2H').textContent = 'Allowed domains';
+  $('allowCardBody').hidden = false; $('agSettingsBody').hidden = true;
   const a = adState(), q = D.dns || {}, loading = a.on && a.busy && !a.count, busy = a.busy || Date.now() - adUpd.at < 4000; $('adOn2').checked = a.on;
   if (!a.on) put('sAdTop', `<div class="xstat"><div class="xbig">Off</div><div class="sub">Blocks ads, trackers and malware sites for every device on your network.</div></div>`);
   else if (loading) put('sAdTop', `<div class="xstat"><div class="xbig">Starting</div><div class="sub">Downloading the block list. This takes a few seconds.</div></div>`);
@@ -242,7 +296,24 @@ function drawAdSettings() {
   put('allowList', l.map(d => `<li><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><button class="btn2 ghost" data-unallow="${esc(d)}" aria-label="Block ${esc(d)} again">Block again</button></li>`).join(''));
   $('allowList').hidden = !l.length; $('allowNone').hidden = !!l.length;
 }
+async function agSet(payload, okMsg) {
+  if (agBusy) return; agBusy = true; drawAd(); drawAdSettings();
+  try { await api('adguard_settings', payload); toast(okMsg || 'AdGuard Home updated'); }
+  catch (e) { if (e.message !== 'key') toast(`Couldn't update AdGuard Home: ${e.message === 'Failed to fetch' ? 'the router is not answering' : e.message}`, 'bad'); }
+  agBusy = false; drawAd(); drawAdSettings();
+}
+async function agSvc(action) {
+  if (agBusy) return; agBusy = true; drawAd(); drawAdSettings();
+  try { await api('adguard_service', { action }); toast(`AdGuard Home ${action}ed`); }
+  catch (e) { if (e.message !== 'key') toast(`Couldn't ${action} AdGuard Home: ${e.message}`, 'bad'); }
+  agBusy = false; drawAd(); drawAdSettings();
+}
 async function toggleAd(on) {
+  if (agInstalled()) {
+    adPend.on = on; adPend.at = Date.now();
+    if (on && !D.adguard.running) return agSvc('start');
+    return agSet({ protection: on }, on ? 'AdGuard protection turned on' : 'AdGuard protection paused');
+  }
   adPend.on = on; adPend.at = Date.now(); drawAd(); drawAdSettings();
   try { await api('adblock', { on }); toast(on ? 'Ad blocker turned on' : 'Ad blocker turned off'); }
   catch (e) { adPend.on = null; if (e.message !== 'key') toast(`Couldn't change the ad blocker: ${e.message === 'Failed to fetch' ? 'the router is not answering' : e.message}`, 'bad'); }
@@ -472,7 +543,23 @@ function drawHealth() {
   put('rBars', [rows[4], rows[2], rows[3]].map(([k, v, p]) => `<div><span>${k}</span><span class="v">${esc(v)}</span><span class="bar" role="img" aria-label="${k} ${p == null ? 'unknown' : Math.round(p) + '% used'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%${p == null ? ';min-width:0' : ''}" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></span></div>`).join(''));
 }
 function drawAd() {
-  const a = adState(), q = D.dns; $('adOn').checked = a.on;
+  if (agInstalled()) {
+    const g = adState(), q = D.dns; $('adH').textContent = 'AdGuard Home'; $('adOn').checked = g.on; $('adOn').disabled = agBusy;
+    let list = '', sub;
+    if (!g.running) { put('adBig', 'Stopped'); sub = 'AdGuard Home service is stopped.'; }
+    else if (!g.protection) { put('adBig', 'Paused'); sub = 'AdGuard DNS protection is paused.'; }
+    else { const pct = q.today ? g.today / q.today * 100 : 0;
+      put('adBig', (g.today || 0).toLocaleString()); sub = `ads and trackers blocked today${g.today && q.today ? `, ${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of all lookups` : ''}`;
+      list = (g.top || []).slice(0, 3).map(([d, c]) => `<div><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><span class="v">${c.toLocaleString()}</span></div>`).join(''); }
+    list += `<div><span class="note">${esc(g.mode || 'AdGuard Home')}${g.doh ? ' · DoH' : ''}</span><a class="lnk" href="${esc(agUrl())}" target="_blank" rel="noopener">Open UI ↗</a></div>`;
+    put('adSub', sub); put('adList', list); $('adList').hidden = false;
+    const tip = g.running ? `AdGuard Home (${g.filters_count || 0} filter lists, ${g.cache_mb || 4} MB cache).` : '';
+    $('adBig').dataset.tip = tip; if (tip) $('adBig').tabIndex = 0; else $('adBig').removeAttribute('tabindex');
+    put('adDuo', `<div class="xstat"><div class="k">Lookups today</div><div class="xbig">${q.today.toLocaleString()}</div></div><div class="xstat"><div class="k">Answered from cache</div><div class="xbig">${q.cached + q.fwd ? Math.round(q.cached / (q.cached + q.fwd) * 100) + '%' : '—'}</div></div>`);
+    return;
+  }
+  $('adH').textContent = 'Ad blocker';
+  const a = adState(), q = D.dns; $('adOn').checked = a.on; $('adOn').disabled = false;
   let list = '', sub;
   if (!a.on) { put('adBig', 'Off'); sub = 'Blocks ads, trackers and malware sites for every device on your network.'; }
   else if (a.busy && !a.count) { put('adBig', 'On'); sub = 'Downloading the block list. This takes a few seconds.'; }
@@ -1034,6 +1121,8 @@ document.addEventListener('click', e => {
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
+  const ags = t.closest('[data-agsvc]'); if (ags) return agSvc(ags.dataset.agsvc);
+  if (t.closest('#agUpApply')) { const sel = $('agUpSel'); const p = sel && AG_PRESETS.find(x => x[0] === sel.value); return p ? agSet({ upstreams: p[2] }, `Upstream DNS set to ${p[1]}`) : toast('Select an upstream preset first'); }
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return api('adblock_update', {}).then(() => toast('Updating the block list'), e => { adUpd.at = 0; drawAdSettings(); if (e.message !== 'key') toast(`That didn't work: ${e.message === 'Failed to fetch' ? 'the router is not answering' : e.message}`, 'bad'); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
@@ -1047,6 +1136,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
+  if (t.dataset.agopt) return agSet({ [t.dataset.agopt]: t.checked }, `AdGuard ${t.dataset.agopt} ${t.checked ? 'enabled' : 'disabled'}`);
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;
   else if (t.dataset.status) S.status[t.dataset.status] = t.checked;

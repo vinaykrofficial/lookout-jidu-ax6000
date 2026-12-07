@@ -139,7 +139,106 @@ function ow.sync_block(blk)
     for mac in pairs(blk) do ipt("-A NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP") end
   end
 end
-ow.init(); ow.refresh_net()
+function ow.ag_paths()
+  local cfg = ow.uci("adguardhome.config.config_file")
+  if cfg == "" then
+    cfg = nixio.fs.stat("/etc/adguardhome/adguardhome.yaml") and "/etc/adguardhome/adguardhome.yaml" or "/etc/adguardhome.yaml"
+  end
+  local wd = ow.uci("adguardhome.config.work_dir")
+  if wd == "" then
+    if nixio.fs.stat("/var/lib/adguardhome/data") then wd = "/var/lib/adguardhome"
+    elseif nixio.fs.stat("/etc/adguardhome/data") then wd = "/etc/adguardhome"
+    elseif nixio.fs.stat("/tmp/adguardhome/data") then wd = "/tmp/adguardhome"
+    else wd = "/var/lib/adguardhome" end
+  end
+  local qlog = wd .. "/data/querylog.json"
+  if not nixio.fs.stat(qlog) then
+    for _, alt in ipairs({ "/var/lib/adguardhome/data/querylog.json", "/etc/adguardhome/data/querylog.json", "/tmp/adguardhome/data/querylog.json" }) do
+      if nixio.fs.stat(alt) then qlog = alt; break end
+    end
+  end
+  return cfg, wd, qlog
+end
+function ow.ag_read()
+  local cfg, wd, qlog = ow.ag_paths()
+  local raw = readf(cfg)
+  local inst = (nixio.fs.stat("/etc/init.d/adguardhome") ~= nil) or (sh("command -v AdGuardHome") ~= "") or (raw ~= nil)
+  local run = sh("pidof AdGuardHome") ~= ""
+  local en_rc = os.execute("/etc/init.d/adguardhome enabled >/dev/null 2>&1")
+  local enabled = (en_rc == 0 or en_rc == true)
+  local ag = {
+    installed = inst, running = run, enabled = enabled,
+    web_port = 3000, dns_port = 53,
+    protection = true, filtering = true, safebrowsing = false, parental = false, safesearch = false,
+    querylog = true, cache_mb = 4, filters_count = 0, upstreams = {}, doh = false,
+  }
+  local clients = {}
+  if raw then
+    local sec, sub, in_up, in_cl = nil, nil, false, false
+    local cur_cl_name, in_cl_ids, cur_f_en = nil, false, nil
+    local filt_prot, dns_prot
+    for line in raw:gmatch("[^\n]+") do
+      local trim = line:gsub("^%s+", ""):gsub("%s+$", "")
+      if trim ~= "" and not trim:match("^#") then
+        local ind = #(line:match("^(%s*)") or "")
+        if ind == 0 then
+          sec, sub, in_up, in_cl, cur_cl_name, in_cl_ids = trim:match("^([%w_]+):"), nil, false, false, nil, false
+        elseif sec == "http" then
+          local addr = trim:match("^address:%s*(.+)$")
+          if addr then local p = tonumber(addr:match(":(%d+)%s*$")); if p then ag.web_port = p end end
+        elseif sec == "dns" then
+          if ind <= 2 then sub, in_up = nil, false end
+          if trim == "upstream_dns:" then in_up = true
+          elseif trim == "safesearch:" then sub = "safesearch"; in_up = false
+          elseif in_up and trim:match("^%-%s+") then
+            local u = trim:match("^%-%s+[\"']?(.-)[\"']?$")
+            if u and u ~= "" then ag.upstreams[#ag.upstreams + 1] = u; if u:find("^https://") or u:find("^tls://") or u:find("^quic://") then ag.doh = true end end
+          else
+            in_up = false
+            local k, v = trim:match("^([%w_]+):%s*(.-)%s*$")
+            if k == "port" then ag.dns_port = tonumber(v) or ag.dns_port
+            elseif k == "protection_enabled" then dns_prot = (v == "true")
+            elseif k == "safebrowsing_enabled" then ag.safebrowsing = (v == "true")
+            elseif k == "parental_enabled" then ag.parental = (v == "true")
+            elseif k == "safe_search" then ag.safesearch = (v == "true")
+            elseif sub == "safesearch" and k == "enabled" then ag.safesearch = (v == "true")
+            elseif k == "cache_size" then local b = tonumber(v); if b then ag.cache_mb = math.floor(b / 1048576 + 0.5) end end
+          end
+        elseif sec == "filtering" then
+          local k, v = trim:match("^([%w_]+):%s*(.-)%s*$")
+          if k == "protection_enabled" then filt_prot = (v == "true")
+          elseif k == "filtering_enabled" then ag.filtering = (v == "true") end
+        elseif sec == "querylog" then
+          local k, v = trim:match("^([%w_]+):%s*(.-)%s*$")
+          if k == "enabled" and v == "false" then ag.querylog = false
+          elseif k == "file_enabled" and v == "false" then ag.querylog = false end
+        elseif sec == "filters" then
+          if trim:match("^%-%s+enabled:%s*true") then ag.filters_count = ag.filters_count + 1
+          elseif trim:match("^enabled:%s*true") then ag.filters_count = ag.filters_count + 1 end
+        elseif sec == "clients" then
+          if trim == "persistent:" then in_cl = true
+          elseif in_cl then
+            local nm = trim:match("^%-%s+name:%s*[\"']?(.-)[\"']?$") or trim:match("^name:%s*[\"']?(.-)[\"']?$")
+            if nm then cur_cl_name = nm; in_cl_ids = false
+            elseif trim == "ids:" then in_cl_ids = true
+            elseif in_cl_ids and trim:match("^%-%s+") and cur_cl_name and cur_cl_name ~= "" then
+              local id = trim:match("^%-%s+[\"']?(.-)[\"']?$")
+              if id and id ~= "" then clients[id:lower()] = cur_cl_name end
+            elseif ind <= 2 then in_cl = false end
+          end
+        end
+      end
+    end
+    if filt_prot ~= nil then ag.protection = filt_prot elseif dns_prot ~= nil then ag.protection = dns_prot end
+  end
+  local dport = ow.uci("dhcp.@dnsmasq[0].port")
+  local dserv = ow.uci("dhcp.@dnsmasq[0].server")
+  if ag.dns_port == 53 or dport == "0" then ag.mode = "Direct (:53)"
+  elseif dserv:find("127%.0%.0%.1#" .. tostring(ag.dns_port), 1, true) then ag.mode = "dnsmasq → :" .. tostring(ag.dns_port)
+  else ag.mode = "Port :" .. tostring(ag.dns_port) end
+  ow.ag = ag; ow.ag_qlog = qlog; ow.ag_clients = clients
+end
+ow.init(); ow.refresh_net(); ow.ag_read()
 local DNSLOG = ow.dnslog
 
 os.execute("mkdir -p " .. RUN .. " " .. DATA)
@@ -372,13 +471,76 @@ local function meminfo()
 end
 
 local function hosts()
-  local ip2name, v6 = {}, {}
+  local ip2name, v6, mac2name, lease_ip = {}, {}, {}, {}
   for line in (readf("/etc/hosts") or ""):gmatch("[^\n]+") do
     local ip, n = line:match("^(%S+)%s+(%S+)")
     if ip and n and not ip:match("^#") then
       if ip:find(":") then v6[ip] = n else ip2name[ip] = n end
     end
   end
+  for line in (readf("/tmp/hosts/odhcpd") or ""):gmatch("[^\n]+") do
+    local ip, n = line:match("^(%S+)%s+(%S+)")
+    if ip and n and not ip:match("^#") then
+      if ip:find(":") then v6[ip] = v6[ip] or n else ip2name[ip] = ip2name[ip] or n end
+    end
+  end
+  local lf = ow.uci("dhcp.@dnsmasq[0].leasefile")
+  if lf == "" then lf = "/tmp/dhcp.leases" end
+  for line in (readf(lf) or ""):gmatch("[^\n]+") do
+    local _, mac, ip, name = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+    if mac and ip then
+      mac = mac:lower()
+      if ow.in_lan(ip) then lease_ip[mac] = ip end
+      if name and name ~= "*" and name ~= "" then
+        mac2name[mac] = name
+        if not ip:find(":") then ip2name[ip] = name end
+      end
+    end
+  end
+  local cur_sec, hsec = nil, {}
+  for line in sh("uci show dhcp"):gmatch("[^\n]+") do
+    local sec, opt, val = line:match("^dhcp%.([^.=]+)%.?([^=]*)=(.*)$")
+    if sec then
+      val = val:gsub("^'(.*)'$", "%1")
+      if opt == "" and val == "host" then hsec[sec] = hsec[sec] or {}
+      elseif opt == "name" or opt == "ip" or opt == "mac" then
+        hsec[sec] = hsec[sec] or {}
+        if opt == "mac" then hsec[sec].mac = (hsec[sec].mac and (hsec[sec].mac .. " ") or "") .. val
+        else hsec[sec][opt] = val end
+      end
+    end
+  end
+  for _, h in pairs(hsec) do
+    if h.name and h.name ~= "" then
+      if h.ip and h.ip ~= "" and not ip2name[h.ip] then ip2name[h.ip] = h.name end
+      if h.mac then
+        for m in h.mac:gmatch("%S+") do
+          m = m:lower(); if not mac2name[m] then mac2name[m] = h.name end
+        end
+      end
+    end
+  end
+  local okh, hints = pcall(jsonc.parse, sh("ubus call luci-rpc getHostHints"))
+  if okh and type(hints) == "table" then
+    for mac, info in pairs(hints) do
+      if type(info) == "table" and type(info.name) == "string" and info.name ~= "" and info.name:lower() ~= mac:lower() then
+        mac = mac:lower()
+        if not mac2name[mac] then mac2name[mac] = info.name end
+        if type(info.ipaddrs) == "table" and info.ipaddrs[1] and not ip2name[info.ipaddrs[1]] then
+          ip2name[info.ipaddrs[1]] = info.name
+        end
+      end
+    end
+  end
+  for id, name in pairs(ow.ag_clients or {}) do
+    if id:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then
+      if not mac2name[id] then mac2name[id] = name end
+    elseif id:match("^%d+%.%d+%.%d+%.%d+$") then
+      if not ip2name[id] then ip2name[id] = name end
+    end
+  end
+  ow.mac2name = mac2name
+  ow.lease_ip = lease_ip
   return ip2name, v6
 end
 
@@ -389,6 +551,9 @@ local function arp()
     if ip and mac ~= "00:00:00:00:00:00" and (dev == ow.lan_dev or dev ~= ow.wan_dev) and ow.in_lan(ip) then
       mac = mac:lower(); mac2ip[mac] = ip; ip2mac[ip] = mac
     end
+  end
+  for mac, ip in pairs(ow.lease_ip or {}) do
+    if not mac2ip[mac] and not ip2mac[ip] then mac2ip[mac] = ip; ip2mac[ip] = mac end
   end
   return mac2ip, ip2mac
 end
@@ -657,7 +822,66 @@ local function today_roll()
   end
 end
 
+local function dns_record_query(dom, ip, is_cached, is_blocked)
+  if not ip or not dom or dom == "localhost" then return end
+  if ip:find(":", 1, true) and ow.v6dev then ip = ow.v6dev[full6(ip)] or ip end
+  dom = dom:lower()
+  P.today.dns = P.today.dns + 1
+  if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip
+  local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
+  t[dom] = (t[dom] or 0) + 1
+  local app = appof(dom)
+  if app then
+    local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now()
+    if not background(dom) then local rf = dns.recentfg[ip] or {}; dns.recentfg[ip] = rf; rf[app] = now() end
+  end
+  local mac = ip2mac_g[ip]
+  uprow("dns", math.floor(now()), mac, ip, dom, app)
+  if mac then
+    local dd = daydev(mac); dd.q = dd.q + 1
+    if dd.dom[dom] then dd.dom[dom] = dd.dom[dom] + 1
+    elseif dd.nd < 400 then dd.dom[dom] = 1; dd.nd = dd.nd + 1
+    else dd.dom["(other)"] = (dd.dom["(other)"] or 0) + 1 end
+    if app then dd.app[app] = (dd.app[app] or 0) + 1 end
+  end
+  if app then
+    DAY.apps[app] = (DAY.apps[app] or 0) + 1
+    dns.apps[app] = (dns.apps[app] or 0) + 1
+    local ta = t["@" .. app]; t["@" .. app] = (ta or 0) + 1
+  end
+  if is_cached == true then P.today.cached = P.today.cached + 1
+  elseif is_cached == false then P.today.fwd = P.today.fwd + 1 end
+  if is_blocked then
+    P.today.blocked = (P.today.blocked or 0) + 1; DAY.blocked = (DAY.blocked or 0) + 1
+    local bk = DAY.blk or {}; DAY.blk = bk
+    if bk[dom] then bk[dom] = bk[dom] + 1 elseif (DAY.nblk or 0) < 300 then bk[dom] = 1; DAY.nblk = (DAY.nblk or 0) + 1 end
+    if mac then local dd = daydev(mac); dd.blk = (dd.blk or 0) + 1 end
+  end
+end
+
+local function dnsread_ag()
+  if not (ow.ag and ow.ag.running and ow.ag_qlog) then return false end
+  local f = io.open(ow.ag_qlog, "r"); if not f then return false end
+  local size = f:seek("end")
+  if not dns.ag_off or size < dns.ag_off then dns.ag_off = 0 end
+  f:seek("set", dns.ag_off)
+  local data = f:read(262144) or ""
+  dns.ag_off = f:seek(); f:close()
+  for line in data:gmatch("[^\n]+") do
+    local ok, e = pcall(jsonc.parse, line)
+    if ok and type(e) == "table" and e.QH and e.IP then
+      local qt = e.QT
+      if qt == "A" or qt == "AAAA" or qt == "HTTPS" then
+        local blk = type(e.Result) == "table" and e.Result.IsFiltered == true
+        dns_record_query(e.QH, e.IP, e.Cached == true, blk)
+      end
+    end
+  end
+  return true
+end
+
 local function dnsread()
+  local ag_active = dnsread_ag()
   local f = io.open(DNSLOG, "r"); if not f then return end
   local size = f:seek("end")
   if size < dns.off then dns.off = 0 end
@@ -667,37 +891,13 @@ local function dnsread()
   for line in data:gmatch("[^\n]+") do
     local qt, dom, ip = line:match("query%[(%w+)%] (%S+) from (%S+)")
     if line:find("query[", 1, true) then dns.cn = nil end
-    if qt == "A" and ip and dom ~= "localhost" then
-      if ip:find(":", 1, true) and ow.v6dev then ip = ow.v6dev[full6(ip)] or ip end
-      dom = dom:lower()
-      P.today.dns = P.today.dns + 1
-      if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip  -- who asked, for ad block counts
-      local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
-      t[dom] = (t[dom] or 0) + 1
-      local app = appof(dom)
-      if app then  -- for "using now"
-        local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now()
-        if not background(dom) then local rf = dns.recentfg[ip] or {}; dns.recentfg[ip] = rf; rf[app] = now() end
-      end
-      local mac = ip2mac_g[ip]
-      uprow("dns", math.floor(now()), mac, ip, dom, app)
-      if mac then
-        local dd = daydev(mac); dd.q = dd.q + 1
-        if dd.dom[dom] then dd.dom[dom] = dd.dom[dom] + 1
-        elseif dd.nd < 400 then dd.dom[dom] = 1; dd.nd = dd.nd + 1
-        else dd.dom["(other)"] = (dd.dom["(other)"] or 0) + 1 end
-        if app then dd.app[app] = (dd.app[app] or 0) + 1 end
-      end
-      if app then DAY.apps[app] = (DAY.apps[app] or 0) + 1 end
-      if app then
-        dns.apps[app] = (dns.apps[app] or 0) + 1
-        local ta = t["@" .. app]; t["@" .. app] = (ta or 0) + 1
-      end
+    if not ag_active and qt == "A" and ip and dom ~= "localhost" then
+      dns_record_query(dom, ip, nil, false)
     elseif not qt then
       local bd = line:match("adblock%.hosts (%S+) is 0%.0%.0%.0")
       local kind, d2, ans
       if not bd then kind, d2, ans = line:match(" (%a+) (%S+) is (%S+)") end
-      if bd then  -- answered from the ad block list
+      if bd and not ag_active then
         bd = bd:lower()
         P.today.blocked = (P.today.blocked or 0) + 1; DAY.blocked = (DAY.blocked or 0) + 1
         local bk = DAY.blk or {}; DAY.blk = bk
@@ -705,11 +905,13 @@ local function dnsread()
         local mac = ip2mac_g[dns.lastq[bd] or ""]
         if mac then local dd = daydev(mac); dd.blk = (dd.blk or 0) + 1 end
       elseif kind == "reply" or kind == "cached" then
-        if kind == "cached" then P.today.cached = P.today.cached + 1 end
-        if ans == "SERVFAIL" or ans == "REFUSED" then P.today.fail = P.today.fail + 1 else dns.put(d2, ans) end
+        if not ag_active and kind == "cached" then P.today.cached = P.today.cached + 1 end
+        if ans == "SERVFAIL" or ans == "REFUSED" then
+          if not ag_active then P.today.fail = P.today.fail + 1 end
+        else dns.put(d2, ans) end
       else
         dns.cn = nil
-        if line:find(" forwarded ", 1, true) then P.today.fwd = P.today.fwd + 1 end
+        if not ag_active and line:find(" forwarded ", 1, true) then P.today.fwd = P.today.fwd + 1 end
       end
     end
   end
@@ -724,6 +926,29 @@ end
 -- on start, read the existing log only to learn which IP belongs to which name; counting it
 -- again would double today's lookups, re-send rows to Turso and mark every app "just looked up"
 local function dnsseed()
+  if ow.ag and ow.ag.running and ow.ag_qlog then
+    local f = io.open(ow.ag_qlog, "r")
+    if f then
+      local sz = f:seek("end")
+      if (P.today.dns or 0) == 0 and sz > 0 then
+        local start = math.max(0, sz - 524288)
+        f:seek("set", start)
+        if start > 0 then f:read("*l") end
+        local today_s = os.date("%Y-%m-%d")
+        local data = f:read("*a") or ""
+        for line in data:gmatch("[^\n]+") do
+          local ok, e = pcall(jsonc.parse, line)
+          if ok and type(e) == "table" and e.QH and e.IP and type(e.T) == "string" and e.T:sub(1, 10) == today_s then
+            if e.QT == "A" or e.QT == "AAAA" or e.QT == "HTTPS" then
+              local blk = type(e.Result) == "table" and e.Result.IsFiltered == true
+              dns_record_query(e.QH, e.IP, e.Cached == true, blk)
+            end
+          end
+        end
+      end
+      dns.ag_off = f:seek(); f:close()
+    end
+  end
   local f = io.open(DNSLOG, "r"); if not f then return end
   for line in f:lines() do
     local kind, d2, ans = line:match(" (%a+) (%S+) is (%S+)")
@@ -1500,7 +1725,7 @@ local function devices_step(t, dt, st)
 
     bbs[#bbs + 1] = { mac, s.band, s.sig or 0, s.inactive or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
     local ip = mac2ip[mac]
-    local hn = ip and ip2name[ip]
+    local hn = (ow.mac2name and ow.mac2name[mac]) or (ip and ip2name[ip])
     if hn and (hn:match("^Unknown_") or hn:match("^phy%d") or hn == "wlan0" or hn == "wlan1") then hn = nil end
     local mm = minute.dev[mac] or { d = 0, u = 0 }; minute.dev[mac] = mm
     mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = s.sig
@@ -1582,7 +1807,7 @@ local function devices_step(t, dt, st)
   for mac, ts in pairs(P.seen) do
     if not st[mac] then
       if t - ts > 86400 then P.seen[mac] = nil; P.dev[mac] = nil
-      else offline[#offline + 1] = { mac = mac, last = ts, name = names[mac], ip = mac2ip[mac], blocked = blocked[mac] or false, md = mdns_info(mac2ip[mac]) } end
+      else offline[#offline + 1] = { mac = mac, last = ts, name = names[mac], host = (ow.mac2name and ow.mac2name[mac]) or (mac2ip[mac] and ip2name[mac2ip[mac]]), ip = mac2ip[mac], blocked = blocked[mac] or false, md = mdns_info(mac2ip[mac]) } end
     end
   end
 
@@ -1730,6 +1955,7 @@ local function step()
   today_roll()
 
   if tickn % 30 == 1 then ip2name, v6map = hosts(); ow.refresh_net() end
+  if tickn % 10 == 1 then ow.ag_read() end
   -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
   if tickn % 30 == 1 or #rad == 0 or (#rad < 2 and tickn % 3 == 0) then rad = radios() end
   mac2ip, ip2mac = arp(); ip2mac_g = ip2mac
@@ -1807,10 +2033,24 @@ local function step()
     devices = devs, offline = offline,
     retry = { ["5"] = retryhist[5], ["2.4"] = retryhist[2.4] },
     dns = { today = P.today.dns, cached = P.today.cached, fwd = P.today.fwd, fail = P.today.fail, apps = apps,
-            logging = io.open(DNSLOG, "r") ~= nil, adguard = (sh("pidof AdGuardHome") ~= "") },
+            logging = (ow.ag and ow.ag.running and ow.ag.querylog) or (io.open(DNSLOG, "r") ~= nil),
+            adguard = (ow.ag and ow.ag.running) or false },
     feed = ct.feed,
     sync = sync_state,
     adblock = ab,
+    adguard = (function()
+      local ag = ow.ag or { installed = false }
+      return {
+        installed = ag.installed, running = ag.running, enabled = ag.enabled,
+        web_port = ag.web_port, dns_port = ag.dns_port, mode = ag.mode,
+        protection = ag.protection, filtering = ag.filtering,
+        safebrowsing = ag.safebrowsing, parental = ag.parental, safesearch = ag.safesearch,
+        querylog = ag.querylog, cache_mb = ag.cache_mb, filters_count = ag.filters_count,
+        upstreams = ag.upstreams, doh = ag.doh,
+        today = P.today.blocked or 0, total = P.today.dns or 0,
+        cached = P.today.cached or 0, fwd = P.today.fwd or 0, top = ab.top or {},
+      }
+    end)(),
     days = (function() local l = {}; for f in sh("ls " .. DAYS):gmatch("([%d%-]+)%.json") do l[#l + 1] = f end; if not l[1] or l[#l] ~= DAY.day then l[#l + 1] = DAY.day end; return l end)(),
     events = P.events,
   }
@@ -1826,11 +2066,12 @@ local function step()
   insx.save(t, live_)
 end
 
--- reload names/blocks when the API touches them
+-- reload names/blocks/adguard when the API touches them
 local function reload()
   if readf(RUN .. "/reload") then
     os.remove(RUN .. "/reload")
     names = loadjson(DATA .. "/names.json", {}); blocked = loadjson(DATA .. "/blocked.json", {})
+    ow.ag_read()
   end
 end
 
@@ -1846,6 +2087,7 @@ if op and nixio.kill(tonumber(op) or 0, 0) then return end
 writef(PIDF, tostring(nixio.getpid()))
 -- names learned before a restart (kept in RAM only), so long-running streams keep their app
 do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; os.remove(RUN .. "/ipdom.json") end
+do hosts(); local _, i2m = arp(); ip2mac_g = i2m end
 dnsseed()
 do local ok, err = pcall(reboot_events); if not ok then io.stderr:write("netdash: reboot log: " .. tostring(err) .. "\n") end end
 do local ok, err = pcall(insx.geoinit); if not ok then io.stderr:write("netdash: geo: " .. tostring(err) .. "\n") end end

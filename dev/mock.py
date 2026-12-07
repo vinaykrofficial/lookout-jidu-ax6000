@@ -207,6 +207,12 @@ def state():
     s['days'] = ['2026-11-29','2026-11-30','2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-05']
     s['events'] = EVENTS
     s['adblock'] = adstate()
+    s['adguard'] = {'installed': True, 'running': True, 'enabled': True, 'web_port': 3000, 'dns_port': 5353,
+                    'mode': 'dnsmasq -> :5353', 'protection': True, 'filtering': True, 'safebrowsing': True,
+                    'parental': False, 'safesearch': False, 'querylog': True, 'cache_mb': 4, 'filters_count': 3,
+                    'upstreams': ['https://dns.cloudflare.com/dns-query'], 'doh': True,
+                    'today': 1873, 'total': s['dns']['today'], 'cached': s['dns']['cached'], 'fwd': s['dns']['fwd'],
+                    'top': s['adblock']['top']}
     s['sync'] = {'on': True, 'queued': 412, 'last_ok': int(t - 140), 'err': None}
     s['retry'] = {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]}
     return s
