@@ -269,24 +269,28 @@ fun SettingsScreen(
           Spacer(modifier = Modifier.height(6.dp))
           HorizontalDivider(color = semantic.cardBorder)
           Spacer(modifier = Modifier.height(6.dp))
+          if (adBusy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(6.dp))
+          }
 
           ToggleSettingRow("Master protection", ag.protection, !adBusy && ag.running) {
             onAdguardToggle(it, null, null, null, null, null, null, if (it) "Protection enabled" else "Protection paused")
           }
           ToggleSettingRow("DNS filtering", ag.filtering, !adBusy && ag.running) {
-            onAdguardToggle(null, it, null, null, null, null, null, "DNS filtering updated")
+            onAdguardToggle(null, it, null, null, null, null, null, if (it) "DNS filtering enabled" else "DNS filtering disabled")
           }
           ToggleSettingRow("Safe browsing", ag.safebrowsing, !adBusy && ag.running) {
-            onAdguardToggle(null, null, it, null, null, null, null, "Safe browsing updated")
+            onAdguardToggle(null, null, it, null, null, null, null, if (it) "Safe browsing enabled" else "Safe browsing disabled")
           }
           ToggleSettingRow("Parental control", ag.parental, !adBusy && ag.running) {
-            onAdguardToggle(null, null, null, it, null, null, null, "Parental control updated")
+            onAdguardToggle(null, null, null, it, null, null, null, if (it) "Parental control enabled" else "Parental control disabled")
           }
           ToggleSettingRow("Safe search", ag.safesearch, !adBusy && ag.running) {
-            onAdguardToggle(null, null, null, null, it, null, null, "Safe search updated")
+            onAdguardToggle(null, null, null, null, it, null, null, if (it) "Safe search enabled" else "Safe search disabled")
           }
           ToggleSettingRow("Query logging", ag.querylog, !adBusy && ag.running) {
-            onAdguardToggle(null, null, null, null, null, it, null, "Query logging updated")
+            onAdguardToggle(null, null, null, null, null, it, null, if (it) "Query logging enabled" else "Query logging disabled")
           }
 
           Spacer(modifier = Modifier.height(8.dp))
@@ -301,17 +305,28 @@ fun SettingsScreen(
             color = semantic.mutedText,
           )
           Spacer(modifier = Modifier.height(8.dp))
+          val nonLocalUpstreams = ag.upstreams.filterNot { it.startsWith("[/") }
+          val localRules = ag.upstreams.filter { it.startsWith("[/") }
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             AG_PRESETS.forEach { preset ->
-              val selected = preset.upstreams.any { it in ag.upstreams } && ag.upstreams.size <= 2 && ag.upstreams.containsAll(preset.upstreams)
+              val selected = nonLocalUpstreams == preset.upstreams
               FilterChip(
                 selected = selected,
                 enabled = !adBusy && ag.running,
                 onClick = {
-                  onAdguardToggle(null, null, null, null, null, null, preset.upstreams, "Upstream set to ${preset.label}")
+                  onAdguardToggle(
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    preset.upstreams + localRules,
+                    "Upstream set to ${preset.label}",
+                  )
                 },
                 label = { Text(preset.label) },
               )

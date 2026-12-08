@@ -158,7 +158,7 @@ class LookoutApiClient {
 
   suspend fun adguardService(baseUrl: String, accessKey: String, action: String) {
     val payload = JSONObject().put("action", action)
-    request(baseUrl, accessKey, "adguard_service", method = "POST", body = payload, timeoutMs = 15_000)
+    request(baseUrl, accessKey, "adguard_service", method = "POST", body = payload, timeoutMs = 25_000)
   }
 
   suspend fun updateAdguardSettings(
@@ -181,7 +181,7 @@ class LookoutApiClient {
       querylog?.let { put("querylog", it) }
       upstreams?.let { put("upstreams", JSONArray(it)) }
     }
-    request(baseUrl, accessKey, "adguard_settings", method = "POST", body = payload, timeoutMs = 15_000)
+    request(baseUrl, accessKey, "adguard_settings", method = "POST", body = payload, timeoutMs = 25_000)
   }
 
   suspend fun setAdblock(baseUrl: String, accessKey: String, on: Boolean) {

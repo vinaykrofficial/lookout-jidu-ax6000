@@ -433,8 +433,12 @@ function ow.ag_read()
   local clients = {}
   if raw then
     local sec, sub, in_up, in_cl = nil, nil, false, false
-    local cur_cl_name, in_cl_ids, cur_f_en = nil, false, nil
+    local cur_cl_name, in_cl_ids = nil, false
     local filt_prot, dns_prot
+    local filt_sb, dns_sb
+    local filt_par, dns_par
+    local filt_ss, dns_ss
+    local has_ql_enabled, ql_enabled, ql_file
     for line in raw:gmatch("[^\n]+") do
       local trim = line:gsub("^%s+", ""):gsub("%s+$", "")
       if trim ~= "" and not trim:match("^#") then
@@ -456,20 +460,33 @@ function ow.ag_read()
             local k, v = trim:match("^([%w_]+):%s*(.-)%s*$")
             if k == "port" then ag.dns_port = tonumber(v) or ag.dns_port
             elseif k == "protection_enabled" then dns_prot = (v == "true")
-            elseif k == "safebrowsing_enabled" then ag.safebrowsing = (v == "true")
-            elseif k == "parental_enabled" then ag.parental = (v == "true")
-            elseif k == "safe_search" then ag.safesearch = (v == "true")
-            elseif sub == "safesearch" and k == "enabled" then ag.safesearch = (v == "true")
+            elseif k == "safebrowsing_enabled" then dns_sb = (v == "true")
+            elseif k == "parental_enabled" then dns_par = (v == "true")
+            elseif k == "safe_search" then dns_ss = (v == "true")
+            elseif sub == "safesearch" and k == "enabled" then dns_ss = (v == "true")
             elseif k == "cache_size" then local b = tonumber(v); if b then ag.cache_mb = math.floor(b / 1048576 + 0.5) end end
           end
         elseif sec == "filtering" then
-          local k, v = trim:match("^([%w_]+):%s*(.-)%s*$")
-          if k == "protection_enabled" then filt_prot = (v == "true")
-          elseif k == "filtering_enabled" then ag.filtering = (v == "true") end
+          if ind <= 2 then sub = nil end
+          if trim == "safesearch:" then
+            sub = "safesearch"
+          else
+            local k, v = trim:match("^([%w_]+):%s*(.-)%s*$")
+            if sub == "safesearch" and k == "enabled" then filt_ss = (v == "true")
+            elseif ind <= 2 then
+              if k == "protection_enabled" then filt_prot = (v == "true")
+              elseif k == "filtering_enabled" then ag.filtering = (v == "true")
+              elseif k == "safebrowsing_enabled" then filt_sb = (v == "true")
+              elseif k == "parental_enabled" then filt_par = (v == "true")
+              elseif k == "safe_search" then filt_ss = (v == "true") end
+            end
+          end
         elseif sec == "querylog" then
-          local k, v = trim:match("^([%w_]+):%s*(.-)%s*$")
-          if k == "enabled" and v == "false" then ag.querylog = false
-          elseif k == "file_enabled" and v == "false" then ag.querylog = false end
+          if ind <= 2 then
+            local k, v = trim:match("^([%w_]+):%s*(.-)%s*$")
+            if k == "enabled" then has_ql_enabled = true; ql_enabled = (v == "true")
+            elseif k == "file_enabled" then ql_file = (v == "true") end
+          end
         elseif sec == "filters" then
           if trim:match("^%-%s+enabled:%s*true") then ag.filters_count = ag.filters_count + 1
           elseif trim:match("^enabled:%s*true") then ag.filters_count = ag.filters_count + 1 end
@@ -488,6 +505,10 @@ function ow.ag_read()
       end
     end
     if filt_prot ~= nil then ag.protection = filt_prot elseif dns_prot ~= nil then ag.protection = dns_prot end
+    if filt_sb ~= nil then ag.safebrowsing = filt_sb elseif dns_sb ~= nil then ag.safebrowsing = dns_sb end
+    if filt_par ~= nil then ag.parental = filt_par elseif dns_par ~= nil then ag.parental = dns_par end
+    if filt_ss ~= nil then ag.safesearch = filt_ss elseif dns_ss ~= nil then ag.safesearch = dns_ss end
+    if has_ql_enabled then ag.querylog = ql_enabled elseif ql_file ~= nil then ag.querylog = ql_file end
   end
   local dport = ow.uci("dhcp.@dnsmasq[0].port")
   local dserv = ow.uci("dhcp.@dnsmasq[0].server")

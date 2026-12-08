@@ -203,8 +203,22 @@ if op == "adguard_service" or op == "adguard_settings" then
     return out("200 OK", { ok = true, action = act, running = running })
   end
 
+  -- Stop AdGuard Home BEFORE reading/editing its YAML config so SIGTERM doesn't flush
+  -- stale in-memory state back onto disk and overwrite our changes.
+  local was_running = sh("pidof AdGuardHome") ~= ""
+  if was_running then
+    os.execute("/etc/init.d/adguardhome stop </dev/null >/dev/null 2>&1")
+    for _ = 1, 14 do
+      if sh("pidof AdGuardHome") == "" then break end
+      require("nixio").nanosleep(0, 5e8)
+    end
+  end
+
   local raw = readf(cfg)
-  if not raw then return out("404 Not Found", { error = "adguardhome.yaml not found at " .. cfg }) end
+  if not raw then
+    if was_running then os.execute("/etc/init.d/adguardhome start </dev/null >/dev/null 2>&1") end
+    return out("404 Not Found", { error = "adguardhome.yaml not found at " .. cfg })
+  end
   local lines = {}
   for l in (raw .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = l end
   if #lines > 0 and lines[#lines] == "" then table.remove(lines) end
@@ -219,29 +233,53 @@ if op == "adguard_service" or op == "adguard_settings" then
     end
   end
 
+  -- Detect modern v0.107+ filtering section upfront so missing keys get placed in the right section
+  local has_filt_sec, has_ql_sec = false, false
+  for _, l in ipairs(lines) do
+    local t = l:gsub("^%s+", ""):gsub("%s+$", "")
+    local i = #(l:match("^(%s*)") or "")
+    if i == 0 then
+      local sname = t:match("^([%w_]+):")
+      if sname == "filtering" then has_filt_sec = true
+      elseif sname == "querylog" then has_ql_sec = true end
+    end
+  end
+
   local outl, sec, sub = {}, nil, nil
   local seen_prot_f, seen_filt_f, seen_prot_d, seen_sb, seen_par, seen_ss, seen_ss_old, seen_ql, seen_qlf, seen_up = false, false, false, false, false, false, false, false, false, false
-  local has_filt_sec, has_ql_sec, has_ss_sub = false, false, false
   local skip_list_ind = nil
 
   local function flush_sec()
     if sec == "dns" then
-      if body.safebrowsing ~= nil and not seen_sb then outl[#outl + 1] = "  safebrowsing_enabled: " .. bstr(body.safebrowsing == true); seen_sb = true end
-      if body.parental ~= nil and not seen_par then outl[#outl + 1] = "  parental_enabled: " .. bstr(body.parental == true); seen_par = true end
-      if body.safesearch ~= nil and not seen_ss and not seen_ss_old then
-        outl[#outl + 1] = "  safesearch:"; outl[#outl + 1] = "    enabled: " .. bstr(body.safesearch == true); seen_ss = true
+      if sub == "safesearch" and body.safesearch ~= nil and not seen_ss then
+        outl[#outl + 1] = "    enabled: " .. bstr(body.safesearch == true); seen_ss = true
       end
       if want_up and not seen_up then
         outl[#outl + 1] = "  upstream_dns:"
         for _, u in ipairs(want_up) do outl[#outl + 1] = "    - " .. u end
         seen_up = true
       end
-      if body.protection ~= nil and not seen_prot_d and not has_filt_sec then
-        outl[#outl + 1] = "  protection_enabled: " .. bstr(body.protection == true); seen_prot_d = true
+      if not has_filt_sec then
+        if body.safebrowsing ~= nil and not seen_sb then outl[#outl + 1] = "  safebrowsing_enabled: " .. bstr(body.safebrowsing == true); seen_sb = true end
+        if body.parental ~= nil and not seen_par then outl[#outl + 1] = "  parental_enabled: " .. bstr(body.parental == true); seen_par = true end
+        if body.safesearch ~= nil and not seen_ss and not seen_ss_old then
+          outl[#outl + 1] = "  safesearch:"; outl[#outl + 1] = "    enabled: " .. bstr(body.safesearch == true); seen_ss = true
+        end
+        if body.protection ~= nil and not seen_prot_d then
+          outl[#outl + 1] = "  protection_enabled: " .. bstr(body.protection == true); seen_prot_d = true
+        end
       end
     elseif sec == "filtering" then
+      if sub == "safesearch" and body.safesearch ~= nil and not seen_ss then
+        outl[#outl + 1] = "    enabled: " .. bstr(body.safesearch == true); seen_ss = true
+      end
       if body.protection ~= nil and not seen_prot_f then outl[#outl + 1] = "  protection_enabled: " .. bstr(body.protection == true); seen_prot_f = true end
       if body.filtering ~= nil and not seen_filt_f then outl[#outl + 1] = "  filtering_enabled: " .. bstr(body.filtering == true); seen_filt_f = true end
+      if body.safebrowsing ~= nil and not seen_sb then outl[#outl + 1] = "  safebrowsing_enabled: " .. bstr(body.safebrowsing == true); seen_sb = true end
+      if body.parental ~= nil and not seen_par then outl[#outl + 1] = "  parental_enabled: " .. bstr(body.parental == true); seen_par = true end
+      if body.safesearch ~= nil and not seen_ss and not seen_ss_old then
+        outl[#outl + 1] = "  safesearch:"; outl[#outl + 1] = "    enabled: " .. bstr(body.safesearch == true); seen_ss = true
+      end
     elseif sec == "querylog" then
       if body.querylog ~= nil then
         if not seen_ql then outl[#outl + 1] = "  enabled: " .. bstr(body.querylog == true); seen_ql = true end
@@ -266,8 +304,6 @@ if op == "adguard_service" or op == "adguard_settings" then
     elseif ind == 0 then
       flush_sec()
       sec = trim:match("^([%w_]+):"); sub = nil
-      if sec == "filtering" then has_filt_sec = true
-      elseif sec == "querylog" then has_ql_sec = true end
       outl[#outl + 1] = l
     elseif sec == "dns" then
       if ind <= 2 then
@@ -277,7 +313,7 @@ if op == "adguard_service" or op == "adguard_settings" then
         sub = nil
       end
       local k = trim:match("^([%w_]+):")
-      if trim == "safesearch:" then sub = "safesearch"; has_ss_sub = true; outl[#outl + 1] = l
+      if trim == "safesearch:" then sub = "safesearch"; outl[#outl + 1] = l
       elseif sub == "safesearch" and k == "enabled" and body.safesearch ~= nil then
         outl[#outl + 1] = string.rep(" ", ind) .. "enabled: " .. bstr(body.safesearch == true); seen_ss = true
       elseif k == "upstream_dns" and want_up then
@@ -296,19 +332,34 @@ if op == "adguard_service" or op == "adguard_settings" then
         outl[#outl + 1] = l
       end
     elseif sec == "filtering" then
+      if ind <= 2 then
+        if sub == "safesearch" and body.safesearch ~= nil and not seen_ss then
+          outl[#outl + 1] = "    enabled: " .. bstr(body.safesearch == true); seen_ss = true
+        end
+        sub = nil
+      end
       local k = trim:match("^([%w_]+):")
-      if k == "protection_enabled" and body.protection ~= nil then
+      if trim == "safesearch:" then sub = "safesearch"; outl[#outl + 1] = l
+      elseif sub == "safesearch" and k == "enabled" and body.safesearch ~= nil then
+        outl[#outl + 1] = string.rep(" ", ind) .. "enabled: " .. bstr(body.safesearch == true); seen_ss = true
+      elseif ind <= 2 and k == "protection_enabled" and body.protection ~= nil then
         outl[#outl + 1] = string.rep(" ", ind) .. "protection_enabled: " .. bstr(body.protection == true); seen_prot_f = true
-      elseif k == "filtering_enabled" and body.filtering ~= nil then
+      elseif ind <= 2 and k == "filtering_enabled" and body.filtering ~= nil then
         outl[#outl + 1] = string.rep(" ", ind) .. "filtering_enabled: " .. bstr(body.filtering == true); seen_filt_f = true
+      elseif ind <= 2 and k == "safebrowsing_enabled" and body.safebrowsing ~= nil then
+        outl[#outl + 1] = string.rep(" ", ind) .. "safebrowsing_enabled: " .. bstr(body.safebrowsing == true); seen_sb = true
+      elseif ind <= 2 and k == "parental_enabled" and body.parental ~= nil then
+        outl[#outl + 1] = string.rep(" ", ind) .. "parental_enabled: " .. bstr(body.parental == true); seen_par = true
+      elseif ind <= 2 and k == "safe_search" and body.safesearch ~= nil then
+        outl[#outl + 1] = string.rep(" ", ind) .. "safe_search: " .. bstr(body.safesearch == true); seen_ss_old = true
       else
         outl[#outl + 1] = l
       end
     elseif sec == "querylog" then
       local k = trim:match("^([%w_]+):")
-      if k == "enabled" and body.querylog ~= nil then
+      if ind <= 2 and k == "enabled" and body.querylog ~= nil then
         outl[#outl + 1] = string.rep(" ", ind) .. "enabled: " .. bstr(body.querylog == true); seen_ql = true
-      elseif k == "file_enabled" and body.querylog ~= nil then
+      elseif ind <= 2 and k == "file_enabled" and body.querylog ~= nil then
         outl[#outl + 1] = string.rep(" ", ind) .. "file_enabled: " .. bstr(body.querylog == true); seen_qlf = true
       else
         outl[#outl + 1] = l
@@ -322,6 +373,11 @@ if op == "adguard_service" or op == "adguard_settings" then
     outl[#outl + 1] = "filtering:"
     if body.protection ~= nil then outl[#outl + 1] = "  protection_enabled: " .. bstr(body.protection == true) end
     if body.filtering ~= nil then outl[#outl + 1] = "  filtering_enabled: " .. bstr(body.filtering == true) end
+    if body.safebrowsing ~= nil and not seen_sb then outl[#outl + 1] = "  safebrowsing_enabled: " .. bstr(body.safebrowsing == true) end
+    if body.parental ~= nil and not seen_par then outl[#outl + 1] = "  parental_enabled: " .. bstr(body.parental == true) end
+    if body.safesearch ~= nil and not seen_ss and not seen_ss_old then
+      outl[#outl + 1] = "  safesearch:"; outl[#outl + 1] = "    enabled: " .. bstr(body.safesearch == true)
+    end
   end
   if not has_ql_sec and body.querylog ~= nil then
     outl[#outl + 1] = "querylog:"; outl[#outl + 1] = "  enabled: " .. bstr(body.querylog == true); outl[#outl + 1] = "  file_enabled: " .. bstr(body.querylog == true)
@@ -331,20 +387,26 @@ if op == "adguard_service" or op == "adguard_settings" then
   writef(bak, raw)
   writef(cfg, table.concat(outl, "\n") .. "\n")
   os.execute("id adguardhome >/dev/null 2>&1 && chown adguardhome:adguardhome " .. cfg .. " && chmod 600 " .. cfg)
-  os.execute("/etc/init.d/adguardhome restart </dev/null >/dev/null 2>&1")
-  local ok_ag = false
-  for _ = 1, 16 do
-    if sh("pidof AdGuardHome") ~= "" then ok_ag = true; break end
-    require("nixio").nanosleep(0, 5e8)
-  end
-  if not ok_ag then
-    writef(cfg, raw)
-    os.execute("id adguardhome >/dev/null 2>&1 && chown adguardhome:adguardhome " .. cfg .. " && chmod 600 " .. cfg)
-    os.execute("/etc/init.d/adguardhome restart </dev/null >/dev/null 2>&1")
-    return out("500 Internal Server Error", { error = "AdGuard Home failed to restart; restored previous config" })
+  if was_running then
+    os.execute("/etc/init.d/adguardhome start </dev/null >/dev/null 2>&1")
+    local ok_ag = false
+    for _ = 1, 16 do
+      if sh("pidof AdGuardHome") ~= "" then ok_ag = true; break end
+      require("nixio").nanosleep(0, 5e8)
+    end
+    if not ok_ag then
+      writef(cfg, raw)
+      os.execute("id adguardhome >/dev/null 2>&1 && chown adguardhome:adguardhome " .. cfg .. " && chmod 600 " .. cfg)
+      os.execute("/etc/init.d/adguardhome start </dev/null >/dev/null 2>&1")
+      return out("500 Internal Server Error", { error = "AdGuard Home failed to start; restored previous config" })
+    end
   end
   os.remove(bak)
   writef(RUN .. "/reload", "1")
+  for _ = 1, 20 do
+    if not readf(RUN .. "/reload") then break end
+    require("nixio").nanosleep(0, 1e8)
+  end
   return out("200 OK", { ok = true })
 end
 

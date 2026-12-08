@@ -606,8 +606,33 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
           querylog = querylog,
           upstreams = upstreams,
         )
-        pollOnce()
-        _ui.update { it.copy(adBusy = false, bannerMessage = message) }
+        fun matchesTarget(ag: AdguardState?): Boolean {
+          if (ag == null) return false
+          if (protection != null && ag.protection != protection) return false
+          if (filtering != null && ag.filtering != filtering) return false
+          if (safebrowsing != null && ag.safebrowsing != safebrowsing) return false
+          if (parental != null && ag.parental != parental) return false
+          if (safesearch != null && ag.safesearch != safesearch) return false
+          if (querylog != null && ag.querylog != querylog) return false
+          if (upstreams != null && ag.upstreams != upstreams) return false
+          return true
+        }
+        for (attempt in 0 until 3) {
+          pollOnce()
+          if (matchesTarget(_ui.value.state?.adguard)) break
+          delay(700L)
+        }
+        val applied = matchesTarget(_ui.value.state?.adguard)
+        _ui.update {
+          it.copy(
+            adBusy = false,
+            bannerMessage = if (applied) {
+              message
+            } else {
+              "Router didn't apply AdGuard change yet — update Lookout router scripts"
+            },
+          )
+        }
       } catch (e: Exception) {
         _ui.update { it.copy(adBusy = false, bannerMessage = "AdGuard update failed: ${e.message}") }
       }
