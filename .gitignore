@@ -12,3 +12,13 @@ __pycache__/
 ._*
 node_modules/
 .cf/
+
+# Android app build outputs & secrets
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+*.keystore
+*.jks
+*.p12
+*.apk

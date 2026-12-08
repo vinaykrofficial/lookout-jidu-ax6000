@@ -1,0 +1,198 @@
+package io.vinaykr.lookout.data
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+class UnauthorizedException(message: String = "Access key required or invalid") : IOException(message)
+
+class RouterApiException(val code: Int, message: String) : IOException(message)
+
+class LookoutApiClient {
+  private fun normalizedBase(baseUrl: String): String {
+    val trimmed = baseUrl.trim().trimEnd('/')
+    return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "http://$trimmed"
+  }
+
+  private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+  private suspend fun request(
+    baseUrl: String,
+    accessKey: String,
+    op: String,
+    method: String = "GET",
+    body: JSONObject? = null,
+    timeoutMs: Int = 8_000,
+  ): String = withContext(Dispatchers.IO) {
+    val url = URL("${normalizedBase(baseUrl)}/api/x?op=$op")
+    val conn = (url.openConnection() as HttpURLConnection).apply {
+      requestMethod = method
+      connectTimeout = timeoutMs
+      readTimeout = timeoutMs
+      if (accessKey.isNotBlank()) {
+        setRequestProperty("Cookie", "nd_key=${accessKey.trim()}")
+      }
+      setRequestProperty("Accept", "application/json")
+      if (body != null) {
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
+      }
+    }
+    try {
+      if (body != null) {
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+      }
+      val code = conn.responseCode
+      val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+      val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+      if (code == 401 || code == 403) {
+        throw UnauthorizedException(parseErrorMessage(text, "Invalid or missing access key"))
+      }
+      if (code !in 200..299) {
+        throw RouterApiException(code, parseErrorMessage(text, "HTTP $code"))
+      }
+      text
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  private fun parseErrorMessage(text: String, fallback: String): String {
+    if (text.isBlank()) return fallback
+    return runCatching {
+      JSONObject(text).optString("error", fallback).ifBlank { fallback }
+    }.getOrDefault(text.take(120))
+  }
+
+  suspend fun fetchState(baseUrl: String, accessKey: String): LookoutState {
+    val raw = request(baseUrl, accessKey, "state")
+    return LookoutJsonParser.parseState(raw)
+  }
+
+  suspend fun fetchDay(baseUrl: String, accessKey: String, date: String): DayUsage {
+    val raw = request(baseUrl, accessKey, "day&date=${enc(date)}")
+    return LookoutJsonParser.parseDay(raw)
+  }
+
+  suspend fun fetchInsights(baseUrl: String, accessKey: String, withMap: Boolean = true): InsightsData {
+    val op = if (withMap) "ins&map=1" else "ins"
+    val raw = request(baseUrl, accessKey, op, timeoutMs = 12_000)
+    return LookoutJsonParser.parseInsights(raw)
+  }
+
+  suspend fun fetchWifi(baseUrl: String, accessKey: String): WifiSurvey {
+    val raw = request(baseUrl, accessKey, "wifi", timeoutMs = 6_000)
+    return LookoutJsonParser.parseWifiSurvey(raw)
+  }
+
+  suspend fun saveWifiRoom(
+    baseUrl: String,
+    accessKey: String,
+    room: String,
+    band: String,
+    sig: Int,
+    link: Double?,
+    rt: Int?,
+    dev: String?,
+  ): WifiSurvey {
+    val payload = JSONObject().apply {
+      put("room", room)
+      put("band", band)
+      put("sig", sig)
+      if (link != null && link > 0) put("link", link)
+      if (rt != null) put("rt", rt)
+      if (!dev.isNullOrBlank()) put("dev", dev)
+    }
+    val raw = request(baseUrl, accessKey, "wifi_save", method = "POST", body = payload)
+    return LookoutJsonParser.parseWifiSurvey(raw)
+  }
+
+  suspend fun deleteWifiRoom(baseUrl: String, accessKey: String, room: String): WifiSurvey {
+    val payload = JSONObject().put("room", room)
+    val raw = request(baseUrl, accessKey, "wifi_del", method = "POST", body = payload)
+    return LookoutJsonParser.parseWifiSurvey(raw)
+  }
+
+  suspend fun renameDevice(baseUrl: String, accessKey: String, mac: String, name: String) {
+    val payload = JSONObject().put("mac", mac).put("name", name)
+    request(baseUrl, accessKey, "rename", method = "POST", body = payload)
+  }
+
+  suspend fun setDeviceBlocked(baseUrl: String, accessKey: String, mac: String, block: Boolean) {
+    val op = if (block) "block" else "unblock"
+    val payload = JSONObject().put("mac", mac)
+    request(baseUrl, accessKey, op, method = "POST", body = payload)
+  }
+
+  suspend fun startCapture(baseUrl: String, accessKey: String, mac: String, ip: String): CaptureResponse {
+    val payload = JSONObject().put("mac", mac).put("ip", ip)
+    val raw = request(baseUrl, accessKey, "capture", method = "POST", body = payload)
+    return LookoutJsonParser.parseCapture(raw)
+  }
+
+  suspend fun downloadPcap(baseUrl: String, accessKey: String, mac: String): ByteArray = withContext(Dispatchers.IO) {
+    val url = URL("${normalizedBase(baseUrl)}/api/x?op=pcap&mac=${enc(mac)}")
+    val conn = (url.openConnection() as HttpURLConnection).apply {
+      requestMethod = "GET"
+      connectTimeout = 10_000
+      readTimeout = 20_000
+      if (accessKey.isNotBlank()) {
+        setRequestProperty("Cookie", "nd_key=${accessKey.trim()}")
+      }
+    }
+    try {
+      val code = conn.responseCode
+      if (code == 401 || code == 403) throw UnauthorizedException()
+      if (code !in 200..299) throw RouterApiException(code, "Capture not ready (HTTP $code)")
+      conn.inputStream.use { it.readBytes() }
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  suspend fun adguardService(baseUrl: String, accessKey: String, action: String) {
+    val payload = JSONObject().put("action", action)
+    request(baseUrl, accessKey, "adguard_service", method = "POST", body = payload, timeoutMs = 15_000)
+  }
+
+  suspend fun updateAdguardSettings(
+    baseUrl: String,
+    accessKey: String,
+    protection: Boolean? = null,
+    filtering: Boolean? = null,
+    safebrowsing: Boolean? = null,
+    parental: Boolean? = null,
+    safesearch: Boolean? = null,
+    querylog: Boolean? = null,
+    upstreams: List<String>? = null,
+  ) {
+    val payload = JSONObject().apply {
+      protection?.let { put("protection", it) }
+      filtering?.let { put("filtering", it) }
+      safebrowsing?.let { put("safebrowsing", it) }
+      parental?.let { put("parental", it) }
+      safesearch?.let { put("safesearch", it) }
+      querylog?.let { put("querylog", it) }
+      upstreams?.let { put("upstreams", JSONArray(it)) }
+    }
+    request(baseUrl, accessKey, "adguard_settings", method = "POST", body = payload, timeoutMs = 15_000)
+  }
+
+  suspend fun setAdblock(baseUrl: String, accessKey: String, on: Boolean) {
+    request(baseUrl, accessKey, "adblock", method = "POST", body = JSONObject().put("on", on), timeoutMs = 12_000)
+  }
+
+  suspend fun updateAdblock(baseUrl: String, accessKey: String) {
+    request(baseUrl, accessKey, "adblock_update", method = "POST", body = JSONObject(), timeoutMs = 12_000)
+  }
+
+  suspend fun setAdblockAllow(baseUrl: String, accessKey: String, domain: String, allow: Boolean) {
+    val payload = JSONObject().put("domain", domain).put("allow", allow)
+    request(baseUrl, accessKey, "adblock_allow", method = "POST", body = payload)
+  }
+}

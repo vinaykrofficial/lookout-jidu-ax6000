@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp radar / pulse shield mark matching Lookout-JIDU -->
+    <path
+        android:fillColor="#006FFF"
+        android:fillAlpha="0.22"
+        android:pathData="M54,23 A31,31 0 1,1 53.99,23 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3B8EFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,28 A26,26 0 1,1 28,54" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38C46A"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,54 L43,54 L48,41 L54,67 L60,47 L65,54 L74,54" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24.5 a3.5,3.5 0 1,0 0,7 a3.5,3.5 0 1,0 0,-7 z" />
+</vector>

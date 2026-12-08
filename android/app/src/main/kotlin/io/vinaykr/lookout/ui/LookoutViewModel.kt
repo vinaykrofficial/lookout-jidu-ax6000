@@ -1,0 +1,612 @@
+package io.vinaykr.lookout.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.vinaykr.lookout.data.AdguardState
+import io.vinaykr.lookout.data.AppThemeMode
+import io.vinaykr.lookout.data.DayUsage
+import io.vinaykr.lookout.data.DeviceInfo
+import io.vinaykr.lookout.data.InsightsData
+import io.vinaykr.lookout.data.LookoutApiClient
+import io.vinaykr.lookout.data.LookoutPrefs
+import io.vinaykr.lookout.data.LookoutState
+import io.vinaykr.lookout.data.UnauthorizedException
+import io.vinaykr.lookout.data.WifiSurvey
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+enum class MainTab(val title: String) {
+  DASHBOARD("Dashboard"),
+  DEVICES("Devices"),
+  NETWORK("Network"),
+  INSIGHTS("Insights"),
+  SETTINGS("Settings"),
+}
+
+data class RoomMeasureState(
+  val running: Boolean = false,
+  val roomName: String = "",
+  val samplesTaken: Int = 0,
+  val totalSamples: Int = 10,
+  val latestSig: Int? = null,
+)
+
+data class CaptureState(
+  val mac: String = "",
+  val active: Boolean = false,
+  val secondsRemaining: Int = 0,
+  val readyMac: String? = null,
+)
+
+data class LookoutUiState(
+  val routerUrl: String = LookoutPrefs.DEFAULT_ROUTER_URL,
+  val accessKey: String = "",
+  val needsAuth: Boolean = false,
+  val authError: String? = null,
+  val isConnecting: Boolean = true,
+  val connectionError: String? = null,
+  val selectedTab: MainTab = MainTab.DASHBOARD,
+  val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+  val redactIps: Boolean = false,
+  val pollSeconds: Int = 2,
+  val state: LookoutState? = null,
+  val insights: InsightsData? = null,
+  val insightsLoading: Boolean = false,
+  val dayUsage: DayUsage? = null,
+  val selectedDay: String? = null,
+  val dayLoading: Boolean = false,
+  val wifiSurvey: WifiSurvey? = null,
+  val roomMeasure: RoomMeasureState = RoomMeasureState(),
+  val selectedDeviceMac: String? = null,
+  val capture: CaptureState = CaptureState(),
+  val adBusy: Boolean = false,
+  val bannerMessage: String? = null,
+)
+
+class LookoutViewModel(application: Application) : AndroidViewModel(application) {
+  private val prefs = LookoutPrefs(application)
+  private val api = LookoutApiClient()
+
+  private val _ui = MutableStateFlow(
+    LookoutUiState(
+      routerUrl = prefs.routerUrl,
+      accessKey = prefs.accessKey,
+      themeMode = prefs.themeMode,
+      redactIps = prefs.redactIps,
+      pollSeconds = prefs.pollSeconds,
+      needsAuth = prefs.accessKey.isBlank(),
+      isConnecting = prefs.accessKey.isNotBlank(),
+    ),
+  )
+  val ui: StateFlow<LookoutUiState> = _ui.asStateFlow()
+
+  private var pollJob: Job? = null
+  private var captureJob: Job? = null
+  private var measureJob: Job? = null
+
+  init {
+    startPolling()
+  }
+
+  fun selectTab(tab: MainTab) {
+    _ui.update { it.copy(selectedTab = tab) }
+    val cur = _ui.value
+    if (tab == MainTab.INSIGHTS) {
+      if (cur.insights == null) loadInsights()
+      val day = cur.selectedDay ?: cur.state?.days?.lastOrNull()
+      if (day != null && cur.dayUsage?.day != day) loadDay(day)
+    } else if (tab == MainTab.NETWORK) {
+      if (cur.insights == null) loadInsights()
+      refreshWifiSurvey()
+    }
+  }
+
+  fun openDevice(mac: String?) {
+    _ui.update { it.copy(selectedDeviceMac = mac) }
+  }
+
+  fun clearBanner() {
+    _ui.update { it.copy(bannerMessage = null) }
+  }
+
+  fun showBanner(msg: String) {
+    _ui.update { it.copy(bannerMessage = msg) }
+  }
+
+  fun signIn(routerUrl: String, accessKey: String) {
+    val cleanUrl = routerUrl.trim().trimEnd('/').ifBlank { LookoutPrefs.DEFAULT_ROUTER_URL }
+    val cleanKey = accessKey.trim()
+    if (cleanKey.isBlank()) {
+      _ui.update { it.copy(authError = "Enter your router access key") }
+      return
+    }
+    prefs.routerUrl = cleanUrl
+    prefs.accessKey = cleanKey
+    _ui.update {
+      it.copy(
+        routerUrl = cleanUrl,
+        accessKey = cleanKey,
+        authError = null,
+        connectionError = null,
+        isConnecting = true,
+      )
+    }
+    viewModelScope.launch {
+      try {
+        val state = api.fetchState(cleanUrl, cleanKey)
+        _ui.update {
+          it.copy(
+            state = state,
+            needsAuth = false,
+            isConnecting = false,
+            authError = null,
+            connectionError = null,
+          )
+        }
+        restartPolling()
+      } catch (e: UnauthorizedException) {
+        _ui.update {
+          it.copy(
+            needsAuth = true,
+            isConnecting = false,
+            authError = e.message ?: "Access key rejected by router",
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update {
+          it.copy(
+            isConnecting = false,
+            authError = "Could not reach router: ${e.message ?: "connection error"}",
+          )
+        }
+      }
+    }
+  }
+
+  fun signOut() {
+    pollJob?.cancel()
+    prefs.clearKey()
+    _ui.update {
+      it.copy(
+        accessKey = "",
+        needsAuth = true,
+        state = null,
+        insights = null,
+        dayUsage = null,
+        wifiSurvey = null,
+        selectedDeviceMac = null,
+        authError = null,
+      )
+    }
+  }
+
+  fun updateThemeMode(mode: AppThemeMode) {
+    prefs.themeMode = mode
+    _ui.update { it.copy(themeMode = mode) }
+  }
+
+  fun updateRedactIps(enabled: Boolean) {
+    prefs.redactIps = enabled
+    _ui.update { it.copy(redactIps = enabled) }
+  }
+
+  fun updatePollSeconds(sec: Int) {
+    val clamped = sec.coerceIn(2, 10)
+    prefs.pollSeconds = clamped
+    _ui.update { it.copy(pollSeconds = clamped) }
+    restartPolling()
+  }
+
+  fun updateRouterUrl(url: String) {
+    val clean = url.trim().trimEnd('/').ifBlank { LookoutPrefs.DEFAULT_ROUTER_URL }
+    prefs.routerUrl = clean
+    _ui.update { it.copy(routerUrl = clean) }
+    refreshNow()
+  }
+
+  fun refreshNow() {
+    viewModelScope.launch { pollOnce() }
+  }
+
+  private fun restartPolling() {
+    pollJob?.cancel()
+    startPolling()
+  }
+
+  private fun startPolling() {
+    pollJob?.cancel()
+    pollJob = viewModelScope.launch {
+      while (isActive) {
+        val cur = _ui.value
+        if (!cur.needsAuth && cur.accessKey.isNotBlank()) {
+          pollOnce()
+        }
+        delay(_ui.value.pollSeconds * 1000L)
+      }
+    }
+  }
+
+  private suspend fun pollOnce() {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank()) {
+      _ui.update { it.copy(needsAuth = true, isConnecting = false) }
+      return
+    }
+    try {
+      val st = api.fetchState(cur.routerUrl, cur.accessKey)
+      _ui.update {
+        it.copy(
+          state = st,
+          needsAuth = false,
+          isConnecting = false,
+          connectionError = null,
+          selectedDay = it.selectedDay ?: st.days.lastOrNull(),
+        )
+      }
+    } catch (e: UnauthorizedException) {
+      _ui.update {
+        it.copy(
+          needsAuth = true,
+          isConnecting = false,
+          authError = e.message ?: "Access key expired or invalid",
+        )
+      }
+    } catch (e: Exception) {
+      _ui.update {
+        it.copy(
+          isConnecting = false,
+          connectionError = "Router unreachable (${e.message ?: "timeout"})",
+        )
+      }
+    }
+  }
+
+  fun loadInsights() {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank() || cur.insightsLoading) return
+    _ui.update { it.copy(insightsLoading = true) }
+    viewModelScope.launch {
+      try {
+        val ins = api.fetchInsights(cur.routerUrl, cur.accessKey, withMap = true)
+        _ui.update { it.copy(insights = ins, insightsLoading = false) }
+      } catch (e: Exception) {
+        _ui.update {
+          it.copy(
+            insightsLoading = false,
+            bannerMessage = "Failed to load insights: ${e.message ?: "error"}",
+          )
+        }
+      }
+    }
+  }
+
+  fun loadDay(date: String) {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank()) return
+    _ui.update { it.copy(selectedDay = date, dayLoading = true) }
+    viewModelScope.launch {
+      try {
+        val d = api.fetchDay(cur.routerUrl, cur.accessKey, date)
+        _ui.update { it.copy(dayUsage = d, dayLoading = false) }
+      } catch (e: Exception) {
+        _ui.update {
+          it.copy(
+            dayLoading = false,
+            bannerMessage = "Could not load $date: ${e.message ?: "error"}",
+          )
+        }
+      }
+    }
+  }
+
+  fun refreshWifiSurvey() {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank()) return
+    viewModelScope.launch {
+      runCatching { api.fetchWifi(cur.routerUrl, cur.accessKey) }
+        .onSuccess { survey -> _ui.update { it.copy(wifiSurvey = survey) } }
+    }
+  }
+
+  fun measureRoom(roomName: String) {
+    val clean = roomName.trim()
+    if (clean.isBlank() || _ui.value.roomMeasure.running) return
+    measureJob?.cancel()
+    measureJob = viewModelScope.launch {
+      _ui.update {
+        it.copy(
+          roomMeasure = RoomMeasureState(
+            running = true,
+            roomName = clean,
+            samplesTaken = 0,
+            totalSamples = 10,
+          ),
+        )
+      }
+      val cur = _ui.value
+      val sigs = mutableListOf<Int>()
+      val links = mutableListOf<Double>()
+      val rts = mutableListOf<Int>()
+      var band = "5"
+      var devLabel: String? = null
+      try {
+        for (step in 1..10) {
+          val w = api.fetchWifi(cur.routerUrl, cur.accessKey)
+          val sta = w.sta
+          if (sta != null) {
+            sigs += sta.sig
+            if (sta.linkTx > 0) links += sta.linkTx
+            rts += sta.retryPct
+            band = sta.band
+            devLabel = w.mac
+          }
+          _ui.update {
+            it.copy(
+              wifiSurvey = w,
+              roomMeasure = it.roomMeasure.copy(
+                samplesTaken = step,
+                latestSig = sta?.sig,
+              ),
+            )
+          }
+          if (step < 10) delay(550L)
+        }
+        if (sigs.isEmpty()) {
+          _ui.update {
+            it.copy(
+              roomMeasure = RoomMeasureState(),
+              bannerMessage = "Move onto router Wi-Fi (5 GHz or 2.4 GHz) to measure room signal.",
+            )
+          }
+          return@launch
+        }
+        val medSig = sigs.sorted()[sigs.size / 2]
+        val medLink = if (links.isNotEmpty()) links.sorted()[links.size / 2] else null
+        val medRt = if (rts.isNotEmpty()) rts.sorted()[rts.size / 2] else 0
+        val updated = api.saveWifiRoom(
+          baseUrl = cur.routerUrl,
+          accessKey = cur.accessKey,
+          room = clean,
+          band = band,
+          sig = medSig,
+          link = medLink?.let { (it * 10.0).roundToInt() / 10.0 },
+          rt = medRt,
+          dev = devLabel,
+        )
+        _ui.update {
+          it.copy(
+            wifiSurvey = updated,
+            roomMeasure = RoomMeasureState(),
+            bannerMessage = "Saved $clean ($band GHz: $medSig dBm)",
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update {
+          it.copy(
+            roomMeasure = RoomMeasureState(),
+            bannerMessage = "Room measurement failed: ${e.message ?: "error"}",
+          )
+        }
+      }
+    }
+  }
+
+  fun deleteWifiRoom(roomName: String) {
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        val updated = api.deleteWifiRoom(cur.routerUrl, cur.accessKey, roomName)
+        _ui.update {
+          it.copy(
+            wifiSurvey = updated,
+            bannerMessage = "Removed $roomName",
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "Couldn't remove room: ${e.message}") }
+      }
+    }
+  }
+
+  fun renameDevice(mac: String, newName: String) {
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        api.renameDevice(cur.routerUrl, cur.accessKey, mac, newName.trim())
+        pollOnce()
+        _ui.update { it.copy(bannerMessage = if (newName.isBlank()) "Cleared custom name" else "Renamed to $newName") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "Rename failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun toggleDeviceBlock(mac: String, block: Boolean) {
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        api.setDeviceBlocked(cur.routerUrl, cur.accessKey, mac, block)
+        pollOnce()
+        _ui.update {
+          it.copy(
+            bannerMessage = if (block) "Device internet paused" else "Device unblocked",
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "Block update failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun startPacketCapture(device: DeviceInfo) {
+    if (_ui.value.capture.active) return
+    val cur = _ui.value
+    captureJob?.cancel()
+    captureJob = viewModelScope.launch {
+      try {
+        val resp = api.startCapture(cur.routerUrl, cur.accessKey, device.mac, device.ip)
+        val waitSec = resp.readyIn.coerceIn(5, 60)
+        _ui.update {
+          it.copy(
+            capture = CaptureState(
+              mac = device.mac,
+              active = true,
+              secondsRemaining = waitSec,
+              readyMac = null,
+            ),
+            bannerMessage = "Capturing packets for ${device.displayName} (${waitSec}s)…",
+          )
+        }
+        for (s in waitSec downTo 1) {
+          delay(1000L)
+          _ui.update { st ->
+            st.copy(capture = st.capture.copy(secondsRemaining = s - 1))
+          }
+        }
+        _ui.update {
+          it.copy(
+            capture = CaptureState(
+              mac = device.mac,
+              active = false,
+              secondsRemaining = 0,
+              readyMac = device.mac,
+            ),
+            bannerMessage = "Packet capture ready to save (.pcap)",
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update {
+          it.copy(
+            capture = CaptureState(),
+            bannerMessage = "Capture failed: ${e.message}",
+          )
+        }
+      }
+    }
+  }
+
+  suspend fun fetchPcapBytes(mac: String): ByteArray {
+    val cur = _ui.value
+    return api.downloadPcap(cur.routerUrl, cur.accessKey, mac)
+  }
+
+  fun adguardService(action: String) {
+    val cur = _ui.value
+    if (cur.adBusy) return
+    _ui.update { it.copy(adBusy = true) }
+    viewModelScope.launch {
+      try {
+        api.adguardService(cur.routerUrl, cur.accessKey, action)
+        pollOnce()
+        _ui.update { it.copy(adBusy = false, bannerMessage = "AdGuard Home ${action}ed") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(adBusy = false, bannerMessage = "AdGuard $action failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun toggleAdProtection(enable: Boolean) {
+    val state = _ui.value.state ?: return
+    if (state.adguard.installed) {
+      updateAdguardOption(protection = enable, message = if (enable) "AdGuard protection resumed" else "AdGuard protection paused")
+    } else {
+      val cur = _ui.value
+      _ui.update { it.copy(adBusy = true) }
+      viewModelScope.launch {
+        try {
+          api.setAdblock(cur.routerUrl, cur.accessKey, enable)
+          pollOnce()
+          _ui.update { it.copy(adBusy = false, bannerMessage = if (enable) "Ad blocker enabled" else "Ad blocker turned off") }
+        } catch (e: Exception) {
+          _ui.update { it.copy(adBusy = false, bannerMessage = "Ad blocker failed: ${e.message}") }
+        }
+      }
+    }
+  }
+
+  fun updateAdguardOption(
+    protection: Boolean? = null,
+    filtering: Boolean? = null,
+    safebrowsing: Boolean? = null,
+    parental: Boolean? = null,
+    safesearch: Boolean? = null,
+    querylog: Boolean? = null,
+    upstreams: List<String>? = null,
+    message: String = "AdGuard Home updated",
+  ) {
+    val cur = _ui.value
+    if (cur.adBusy) return
+    _ui.update { it.copy(adBusy = true) }
+    viewModelScope.launch {
+      try {
+        api.updateAdguardSettings(
+          baseUrl = cur.routerUrl,
+          accessKey = cur.accessKey,
+          protection = protection,
+          filtering = filtering,
+          safebrowsing = safebrowsing,
+          parental = parental,
+          safesearch = safesearch,
+          querylog = querylog,
+          upstreams = upstreams,
+        )
+        pollOnce()
+        _ui.update { it.copy(adBusy = false, bannerMessage = message) }
+      } catch (e: Exception) {
+        _ui.update { it.copy(adBusy = false, bannerMessage = "AdGuard update failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun updateAdblockLists() {
+    val cur = _ui.value
+    if (cur.adBusy) return
+    _ui.update { it.copy(adBusy = true) }
+    viewModelScope.launch {
+      try {
+        api.updateAdblock(cur.routerUrl, cur.accessKey)
+        pollOnce()
+        _ui.update { it.copy(adBusy = false, bannerMessage = "Block list update started") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(adBusy = false, bannerMessage = "Update failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun setAdblockAllow(domain: String, allow: Boolean) {
+    val clean = domain.trim().lowercase()
+    if (clean.isBlank()) return
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        api.setAdblockAllow(cur.routerUrl, cur.accessKey, clean, allow)
+        pollOnce()
+        _ui.update {
+          it.copy(
+            bannerMessage = if (allow) "Allowed $clean" else "Blocked $clean again",
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "Failed: ${e.message}") }
+      }
+    }
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    pollJob?.cancel()
+    captureJob?.cancel()
+    measureJob?.cancel()
+  }
+}
+
+fun AdguardState.hasCustomUpstreams(presetUpstreams: List<String>): Boolean =
+  upstreams == presetUpstreams

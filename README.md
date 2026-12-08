@@ -180,6 +180,18 @@ This cleanly:
 
 *(Optional runtime packages installed by `install.sh` such as `lua`, `luci-lib-jsonc`, `luci-lib-nixio`, or `tcpdump` are left untouched in case LuCI or other tools use them.)*
 
+## Android Companion App (`Lookout JIDU`)
+
+A lightweight (`~1.4 MB`), native Kotlin + Jetpack Compose Material 3 Android app in [`android/`](android/) to manage every feature of Lookout on your router from your phone:
+
+- **Dashboard**: Live throughput + sparkline, dynamic ISP badge & latency pills, interactive traffic graphs (`1h` / `24h` / `7d` / `30d` across Internet, Wi-Fi, and open connections), Router Health (`CPU`, `Memory`, `Conntrack`), radios summary, Wi-Fi health checks, top devices/apps, and AdGuard Home / Ad Blocker quick toggle.
+- **Devices**: Search + filter (`Online` / `Offline 24h`, `5 GHz` / `2.4 GHz` / `Wired LAN`), tap any client for live `Using now` apps/sites, path trace (including behind-router hops), 24h activity chart, Apps/Domains/Flows/Logs tabs, device renaming, one-tap internet pause/unblock, and 30s `.pcap` capture download.
+- **Network**: Segmented tabs for **Topology**, **Wi-Fi Radios + Live Room Coverage Tester** (10-sample median survey & saved rooms), **Live Connections Feed**, and **Where Data Goes** (countries, CDNs/server owners, live probes).
+- **Insights & Logs**: 30-day reliability & latency bar charts, outage log, per-day device usage & DNS breakdown, and searchable Router/Device Event log.
+- **Settings & AdGuard Home**: Full AdGuard Home service controls (`Start`/`Stop`/`Restart`), Master Protection / DNS Filtering / Safe Browsing / Parental Control / Safe Search / Query Logging switches, DoH/Plain DNS presets + custom upstreams, legacy Ad Blocker allowlist manager, System/Dark/Light theme, privacy IP/MAC redaction mode, and configurable refresh rate.
+
+Download the signed APK from [**GitHub Releases**](https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases) or build from source in [`android/`](android/).
+
 ## Credits
 
 - Upstream project: [TheRohit/lookout](https://github.com/TheRohit/lookout)
