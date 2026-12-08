@@ -10,6 +10,11 @@
 Every device, what it's doing right now, Wi-Fi health, AdGuard Home DNS, and 30 days of history,<br>
 served from OpenWrt at <code>http://192.168.2.1:8080/</code>. No extra hardware, no cloud required.</p>
 
+<p align="center">
+  <a href="https://vinaykrofficial.github.io/lookout-jidu-ax6000/"><b>▶ Try Interactive Live Demo</b></a> ·
+  <a href="https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest"><b>⬇ Download Android APK</b></a>
+</p>
+
 ![lookout dashboard on JioRouter AX6000](docs/hero.png)
 
 > Ported from [TheRohit/lookout](https://github.com/TheRohit/lookout) for the **Jidu AX6000 / JioRouter AX6000 (Model 6411)** running OpenWrt Snapshot (Qualcomm IPQ9554 / `ath11k` or MediaTek MT7986A / `mt76`, `apk-tools`, `fw4` `nftables`).
