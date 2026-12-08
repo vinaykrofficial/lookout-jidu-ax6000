@@ -276,6 +276,7 @@ private fun LookoutApp(vm: LookoutViewModel) {
                   redactIps = ui.redactIps,
                   pollSeconds = ui.pollSeconds,
                   adBusy = ui.adBusy,
+                  updateState = ui.appUpdate,
                   onAdguardService = vm::adguardService,
                   onAdguardToggle = vm::updateAdguardOption,
                   onAdblockToggle = vm::toggleAdProtection,
@@ -286,6 +287,7 @@ private fun LookoutApp(vm: LookoutViewModel) {
                   onRedactChange = vm::updateRedactIps,
                   onPollSecondsChange = vm::updatePollSeconds,
                   onRouterUrlChange = vm::updateRouterUrl,
+                  onCheckUpdates = { vm.checkForUpdates(silent = false) },
                   onSignOut = vm::signOut,
                 )
               }

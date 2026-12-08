@@ -335,6 +335,18 @@ data class WifiRoomBand(
 
 data class CaptureResponse(val ok: Boolean, val readyIn: Int, val file: String?)
 
+data class AppReleaseInfo(
+  val tagName: String,
+  val version: String,
+  val title: String,
+  val notes: String,
+  val htmlUrl: String,
+  val apkUrl: String?,
+  val apkName: String?,
+  val apkSizeBytes: Long,
+  val publishedAt: String,
+)
+
 enum class AppThemeMode(val label: String) {
   SYSTEM("System"),
   DARK("Dark"),

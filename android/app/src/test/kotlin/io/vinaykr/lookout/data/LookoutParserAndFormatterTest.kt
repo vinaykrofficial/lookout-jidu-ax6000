@@ -238,4 +238,31 @@ class LookoutParserAndFormatterTest {
     assertEquals("192.168.•.•", Formatters.redactIp("192.168.2.124", true))
     assertEquals("192.168.2.124", Formatters.redactIp("192.168.2.124", false))
   }
+
+  @Test
+  fun parseGithubRelease_andVersionCompare_workAccurately() {
+    val relJson = """
+      {
+        "tag_name": "v1.0.2",
+        "name": "Lookout JIDU v1.0.2",
+        "body": "### What's New\n- Added update checker\n- Added About section",
+        "html_url": "https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/tag/v1.0.2",
+        "published_at": "2026-12-08T05:00:00Z",
+        "assets": [
+          {
+            "name": "lookout-jidu-v1.0.2.apk",
+            "size": 1510000,
+            "browser_download_url": "https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/download/v1.0.2/lookout-jidu-v1.0.2.apk"
+          }
+        ]
+      }
+    """.trimIndent()
+    val info = LookoutJsonParser.parseGithubRelease(relJson)
+    assertEquals("1.0.2", info.version)
+    assertEquals("lookout-jidu-v1.0.2.apk", info.apkName)
+    assertEquals(1510000L, info.apkSizeBytes)
+    assertTrue(LookoutJsonParser.isNewerVersion("v1.0.2", "1.0.1"))
+    assertFalse(LookoutJsonParser.isNewerVersion("v1.0.2", "1.0.2"))
+    assertFalse(LookoutJsonParser.isNewerVersion("v1.0.1", "1.0.2"))
+  }
 }

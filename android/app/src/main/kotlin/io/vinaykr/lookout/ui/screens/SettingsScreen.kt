@@ -1,5 +1,7 @@
 package io.vinaykr.lookout.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,17 +14,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +38,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.vinaykr.lookout.BuildConfig
@@ -41,11 +48,15 @@ import io.vinaykr.lookout.data.AG_PRESETS
 import io.vinaykr.lookout.data.AppThemeMode
 import io.vinaykr.lookout.data.Formatters
 import io.vinaykr.lookout.data.LookoutState
+import io.vinaykr.lookout.ui.AppUpdateUiState
 import io.vinaykr.lookout.ui.components.KeyValueRow
 import io.vinaykr.lookout.ui.components.LookoutCard
 import io.vinaykr.lookout.ui.components.SectionHeader
 import io.vinaykr.lookout.ui.components.SegmentedPills
+import io.vinaykr.lookout.ui.components.StatusPill
 import io.vinaykr.lookout.ui.theme.LocalLookoutColors
+
+private const val REPO_URL = "https://github.com/vinaykrofficial/lookout-jidu-ax6000"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -56,6 +67,7 @@ fun SettingsScreen(
   redactIps: Boolean,
   pollSeconds: Int,
   adBusy: Boolean,
+  updateState: AppUpdateUiState,
   onAdguardService: (String) -> Unit,
   onAdguardToggle: (
     protection: Boolean?,
@@ -75,9 +87,16 @@ fun SettingsScreen(
   onRedactChange: (Boolean) -> Unit,
   onPollSecondsChange: (Int) -> Unit,
   onRouterUrlChange: (String) -> Unit,
+  onCheckUpdates: () -> Unit,
   onSignOut: () -> Unit,
 ) {
   val semantic = LocalLookoutColors.current
+  val context = LocalContext.current
+  val openUrl: (String) -> Unit = { url ->
+    runCatching {
+      context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+  }
   var showCustomUpstreamDialog by remember { mutableStateOf(false) }
   var showAllowDomainDialog by remember { mutableStateOf(false) }
   var showUrlDialog by remember { mutableStateOf(false) }
@@ -420,7 +439,186 @@ fun SettingsScreen(
         }
       }
     }
+
+    // In-App Update & Release Notes
+    item {
+      val info = updateState.info
+      LookoutCard {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "App Updates",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = "Installed: v${BuildConfig.VERSION_NAME}",
+              style = MaterialTheme.typography.bodyMedium,
+              color = semantic.mutedText,
+            )
+          }
+          val (pillText, pillColor) = when {
+            updateState.checking -> "Checking…" to semantic.warn
+            info == null -> "Not checked" to semantic.mutedText
+            updateState.updateAvailable -> "v${info.version} ready" to semantic.accent
+            else -> "Up to date" to semantic.good
+          }
+          StatusPill(text = pillText, dotColor = pillColor)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedButton(
+          onClick = onCheckUpdates,
+          enabled = !updateState.checking,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          if (updateState.checking) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp),
+              strokeWidth = 2.dp,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Checking GitHub Releases…")
+          } else {
+            Text("Check for Updates")
+          }
+        }
+
+        if (!updateState.error.isNullOrBlank()) {
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = updateState.error,
+            style = MaterialTheme.typography.bodyMedium,
+            color = semantic.bad,
+          )
+        }
+
+        if (info != null) {
+          Spacer(modifier = Modifier.height(12.dp))
+          HorizontalDivider(color = semantic.cardBorder)
+          Spacer(modifier = Modifier.height(10.dp))
+
+          KeyValueRow("Latest Release", info.title)
+          if (info.publishedAt.length >= 10) {
+            KeyValueRow("Published", info.publishedAt.take(10))
+          }
+          if (info.apkSizeBytes > 0L) {
+            KeyValueRow("APK Size", Formatters.bytes(info.apkSizeBytes))
+          }
+
+          if (info.notes.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+              text = "Release Notes",
+              style = MaterialTheme.typography.labelLarge,
+              color = semantic.mutedText,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = semantic.pillSurface,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = formatReleaseNotes(info.notes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(12.dp),
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            if (!info.apkUrl.isNullOrBlank()) {
+              Button(
+                onClick = { openUrl(info.apkUrl) },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
+              ) {
+                Text(
+                  text = if (updateState.updateAvailable) "Update to ${info.tagName}" else "Download APK",
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                )
+              }
+            }
+            OutlinedButton(
+              onClick = { openUrl(info.htmlUrl) },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f),
+            ) {
+              Text("GitHub ↗", maxLines = 1)
+            }
+          }
+        }
+      }
+    }
+
+    // Separate Developer & GitHub About Section
+    item {
+      LookoutCard {
+        SectionHeader(title = "About & Developer")
+        Spacer(modifier = Modifier.height(8.dp))
+        KeyValueRow("Developer", "VinayKR (@vinaykrofficial)")
+        KeyValueRow("App Version", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { openUrl(REPO_URL) }
+            .padding(vertical = 8.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("GitHub Repository", style = MaterialTheme.typography.bodyMedium, color = semantic.mutedText)
+            Text(
+              text = REPO_URL,
+              style = MaterialTheme.typography.bodyMedium,
+              color = semantic.accent,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Open ↗", color = semantic.accent, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(color = semantic.cardBorder)
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+          text = "Made with ❤️ by VinayKR",
+          style = MaterialTheme.typography.bodyMedium,
+          fontWeight = FontWeight.Medium,
+          color = semantic.mutedText,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+    }
   }
+}
+
+private fun formatReleaseNotes(raw: String): String {
+  return raw.lines()
+    .map { line ->
+      line.trim()
+        .replace(Regex("^#{1,6}\\s*"), "")
+        .replace(Regex("^[-*]\\s+"), "• ")
+        .replace("**", "")
+        .replace("`", "")
+    }
+    .filter { it.isNotBlank() }
+    .joinToString("\n")
 }
 
 @Composable

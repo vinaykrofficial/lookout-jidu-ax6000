@@ -517,6 +517,57 @@ object LookoutJsonParser {
     )
   }
 
+  fun parseGithubRelease(jsonStr: String): AppReleaseInfo {
+    val o = JSONObject(jsonStr)
+    val tag = o.optString("tag_name", "").trim()
+    val version = tag.removePrefix("v").removePrefix("V")
+    val assets = o.optJSONArray("assets")
+    var apkUrl: String? = null
+    var apkName: String? = null
+    var apkSize = 0L
+    if (assets != null) {
+      for (i in 0 until assets.length()) {
+        val asset = assets.optJSONObject(i) ?: continue
+        val name = asset.optString("name", "")
+        if (name.endsWith(".apk", ignoreCase = true)) {
+          apkUrl = asset.optStringOrNull("browser_download_url")
+          apkName = name
+          apkSize = asset.optLong("size", 0L)
+          break
+        }
+      }
+    }
+    return AppReleaseInfo(
+      tagName = tag,
+      version = version,
+      title = o.optString("name", tag).ifBlank { tag },
+      notes = o.optString("body", "").trim(),
+      htmlUrl = o.optString("html_url", "https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases"),
+      apkUrl = apkUrl,
+      apkName = apkName,
+      apkSizeBytes = apkSize,
+      publishedAt = o.optString("published_at", ""),
+    )
+  }
+
+  fun isNewerVersion(latest: String, current: String): Boolean {
+    val lParts = latest.removePrefix("v").removePrefix("V")
+      .substringBefore("-")
+      .split(".")
+      .map { it.toIntOrNull() ?: 0 }
+    val cParts = current.removePrefix("v").removePrefix("V")
+      .substringBefore("-")
+      .split(".")
+      .map { it.toIntOrNull() ?: 0 }
+    val len = maxOf(lParts.size, cParts.size)
+    for (i in 0 until len) {
+      val lv = lParts.getOrElse(i) { 0 }
+      val cv = cParts.getOrElse(i) { 0 }
+      if (lv != cv) return lv > cv
+    }
+    return false
+  }
+
   private fun parseNamedCountArray(arr: JSONArray?): List<NamedCount> {
     if (arr == null) return emptyList()
     return List(arr.length()) { i ->

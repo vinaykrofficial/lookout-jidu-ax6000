@@ -3,12 +3,15 @@ package io.vinaykr.lookout.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.vinaykr.lookout.BuildConfig
 import io.vinaykr.lookout.data.AdguardState
+import io.vinaykr.lookout.data.AppReleaseInfo
 import io.vinaykr.lookout.data.AppThemeMode
 import io.vinaykr.lookout.data.DayUsage
 import io.vinaykr.lookout.data.DeviceInfo
 import io.vinaykr.lookout.data.InsightsData
 import io.vinaykr.lookout.data.LookoutApiClient
+import io.vinaykr.lookout.data.LookoutJsonParser
 import io.vinaykr.lookout.data.LookoutPrefs
 import io.vinaykr.lookout.data.LookoutState
 import io.vinaykr.lookout.data.UnauthorizedException
@@ -46,6 +49,13 @@ data class CaptureState(
   val readyMac: String? = null,
 )
 
+data class AppUpdateUiState(
+  val checking: Boolean = false,
+  val info: AppReleaseInfo? = null,
+  val updateAvailable: Boolean = false,
+  val error: String? = null,
+)
+
 data class LookoutUiState(
   val routerUrl: String = LookoutPrefs.DEFAULT_ROUTER_URL,
   val accessKey: String = "",
@@ -67,6 +77,7 @@ data class LookoutUiState(
   val roomMeasure: RoomMeasureState = RoomMeasureState(),
   val selectedDeviceMac: String? = null,
   val capture: CaptureState = CaptureState(),
+  val appUpdate: AppUpdateUiState = AppUpdateUiState(),
   val adBusy: Boolean = false,
   val bannerMessage: String? = null,
 )
@@ -106,6 +117,10 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
     } else if (tab == MainTab.NETWORK) {
       if (cur.insights == null) loadInsights()
       refreshWifiSurvey()
+    } else if (tab == MainTab.SETTINGS) {
+      if (cur.appUpdate.info == null && !cur.appUpdate.checking) {
+        checkForUpdates(silent = true)
+      }
     }
   }
 
@@ -596,6 +611,43 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
         }
       } catch (e: Exception) {
         _ui.update { it.copy(bannerMessage = "Failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun checkForUpdates(silent: Boolean = false) {
+    if (_ui.value.appUpdate.checking) return
+    _ui.update {
+      it.copy(appUpdate = it.appUpdate.copy(checking = true, error = null))
+    }
+    viewModelScope.launch {
+      try {
+        val info = api.fetchLatestRelease()
+        val newer = LookoutJsonParser.isNewerVersion(info.version, BuildConfig.VERSION_NAME)
+        _ui.update {
+          it.copy(
+            appUpdate = AppUpdateUiState(
+              checking = false,
+              info = info,
+              updateAvailable = newer,
+              error = null,
+            ),
+            bannerMessage = if (!silent) {
+              if (newer) "Update v${info.version} available" else "You are on the latest version"
+            } else {
+              it.bannerMessage
+            },
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update {
+          it.copy(
+            appUpdate = it.appUpdate.copy(
+              checking = false,
+              error = "Could not check GitHub updates: ${e.message ?: "network error"}",
+            ),
+          )
+        }
       }
     }
   }
