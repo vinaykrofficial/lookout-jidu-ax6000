@@ -7,6 +7,7 @@ import io.vinaykr.lookout.BuildConfig
 import io.vinaykr.lookout.data.AdguardState
 import io.vinaykr.lookout.data.AppReleaseInfo
 import io.vinaykr.lookout.data.AppThemeMode
+import io.vinaykr.lookout.data.AppUpdater
 import io.vinaykr.lookout.data.DayUsage
 import io.vinaykr.lookout.data.DeviceInfo
 import io.vinaykr.lookout.data.InsightsData
@@ -15,6 +16,7 @@ import io.vinaykr.lookout.data.LookoutJsonParser
 import io.vinaykr.lookout.data.LookoutPrefs
 import io.vinaykr.lookout.data.LookoutState
 import io.vinaykr.lookout.data.UnauthorizedException
+import io.vinaykr.lookout.data.UpdateInstallEvent
 import io.vinaykr.lookout.data.WifiSurvey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,6 +56,12 @@ data class AppUpdateUiState(
   val info: AppReleaseInfo? = null,
   val updateAvailable: Boolean = false,
   val error: String? = null,
+  val downloading: Boolean = false,
+  val downloadedBytes: Long = 0L,
+  val totalBytes: Long = 0L,
+  val downloadedVersion: String? = null,
+  val downloadedFilePath: String? = null,
+  val installing: Boolean = false,
 )
 
 data class LookoutUiState(
@@ -105,6 +113,31 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
 
   init {
     startPolling()
+    viewModelScope.launch {
+      AppUpdater.events.collect { ev ->
+        when (ev) {
+          UpdateInstallEvent.PromptDisplayed -> {
+            _ui.update { it.copy(appUpdate = it.appUpdate.copy(installing = true, error = null)) }
+          }
+          UpdateInstallEvent.Succeeded -> {
+            _ui.update {
+              it.copy(
+                appUpdate = it.appUpdate.copy(installing = false),
+                bannerMessage = "Update installed",
+              )
+            }
+          }
+          is UpdateInstallEvent.Failed -> {
+            _ui.update {
+              it.copy(
+                appUpdate = it.appUpdate.copy(installing = false, error = ev.message),
+                bannerMessage = ev.message,
+              )
+            }
+          }
+        }
+      }
+    }
   }
 
   fun selectTab(tab: MainTab) {
@@ -626,7 +659,7 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
         val newer = LookoutJsonParser.isNewerVersion(info.version, BuildConfig.VERSION_NAME)
         _ui.update {
           it.copy(
-            appUpdate = AppUpdateUiState(
+            appUpdate = it.appUpdate.copy(
               checking = false,
               info = info,
               updateAvailable = newer,
@@ -649,6 +682,83 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
           )
         }
       }
+    }
+  }
+
+  fun downloadUpdate() {
+    val cur = _ui.value.appUpdate
+    val info = cur.info ?: return
+    val url = info.apkUrl ?: return
+    if (cur.downloading || cur.installing) return
+
+    _ui.update {
+      it.copy(
+        appUpdate = it.appUpdate.copy(
+          downloading = true,
+          downloadedBytes = 0L,
+          totalBytes = info.apkSizeBytes,
+          downloadedFilePath = null,
+          downloadedVersion = null,
+          error = null,
+        ),
+      )
+    }
+    viewModelScope.launch {
+      try {
+        val ctx = getApplication<Application>()
+        val dest = AppUpdater.updateApkFile(ctx)
+        api.downloadApk(url, dest, info.apkSizeBytes) { done, total ->
+          _ui.update { st ->
+            st.copy(
+              appUpdate = st.appUpdate.copy(
+                downloadedBytes = done,
+                totalBytes = total,
+              ),
+            )
+          }
+        }
+        _ui.update {
+          it.copy(
+            appUpdate = it.appUpdate.copy(
+              downloading = false,
+              downloadedFilePath = dest.absolutePath,
+              downloadedVersion = info.version,
+              error = null,
+            ),
+            bannerMessage = "Update v${info.version} ready to upgrade",
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update {
+          it.copy(
+            appUpdate = it.appUpdate.copy(
+              downloading = false,
+              error = "Download failed: ${e.message ?: "network error"}",
+            ),
+          )
+        }
+      }
+    }
+  }
+
+  fun installDownloadedUpdate() {
+    val cur = _ui.value.appUpdate
+    val path = cur.downloadedFilePath ?: return
+    val file = java.io.File(path)
+    if (!file.exists()) {
+      _ui.update {
+        it.copy(
+          appUpdate = it.appUpdate.copy(
+            downloadedFilePath = null,
+            error = "Downloaded APK not found. Please download again.",
+          ),
+        )
+      }
+      return
+    }
+    _ui.update { it.copy(appUpdate = it.appUpdate.copy(installing = true, error = null)) }
+    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+      AppUpdater.installApkInApp(getApplication(), file)
     }
   }
 

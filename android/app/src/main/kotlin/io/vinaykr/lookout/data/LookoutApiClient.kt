@@ -1,5 +1,6 @@
 package io.vinaykr.lookout.data
 
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -215,6 +216,73 @@ class LookoutApiClient {
       LookoutJsonParser.parseGithubRelease(text)
     } finally {
       conn.disconnect()
+    }
+  }
+
+  suspend fun downloadApk(
+    apkUrl: String,
+    destFile: File,
+    fallbackTotalBytes: Long,
+    onProgress: (downloaded: Long, total: Long) -> Unit,
+  ) = withContext(Dispatchers.IO) {
+    var currentUrl = apkUrl
+    var conn: HttpURLConnection? = null
+    try {
+      for (hop in 0 until 6) {
+        val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+          requestMethod = "GET"
+          connectTimeout = 15_000
+          readTimeout = 30_000
+          instanceFollowRedirects = false
+          setRequestProperty("User-Agent", "Lookout-JIDU-Android")
+          setRequestProperty("Accept", "application/octet-stream")
+        }
+        val code = c.responseCode
+        if (code in 300..399) {
+          val loc = c.getHeaderField("Location")
+          c.disconnect()
+          if (loc.isNullOrBlank()) throw RouterApiException(code, "Empty redirect location")
+          currentUrl = URL(URL(currentUrl), loc).toString()
+          continue
+        }
+        conn = c
+        break
+      }
+
+      val active = conn ?: throw IOException("Too many redirects while downloading APK")
+      val code = active.responseCode
+      if (code !in 200..299) {
+        throw RouterApiException(code, "Download failed (HTTP $code)")
+      }
+      val total = active.contentLengthLong.takeIf { it > 0L } ?: fallbackTotalBytes
+      val tmpFile = File(destFile.parentFile, "${destFile.name}.part")
+      var downloaded = 0L
+      var lastEmit = 0L
+
+      active.inputStream.use { input ->
+        tmpFile.outputStream().use { out ->
+          val buf = ByteArray(16 * 1024)
+          while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            out.write(buf, 0, read)
+            downloaded += read
+            if (downloaded - lastEmit >= 32 * 1024 || (total > 0 && downloaded >= total)) {
+              lastEmit = downloaded
+              onProgress(downloaded, total)
+            }
+          }
+          out.flush()
+        }
+      }
+      if (destFile.exists()) destFile.delete()
+      if (!tmpFile.renameTo(destFile)) {
+        tmpFile.copyTo(destFile, overwrite = true)
+        tmpFile.delete()
+      }
+      onProgress(downloaded, maxOf(total, downloaded))
+    } finally {
+      conn?.disconnect()
     }
   }
 }

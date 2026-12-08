@@ -245,7 +245,7 @@ class LookoutParserAndFormatterTest {
       {
         "tag_name": "v1.0.2",
         "name": "Lookout JIDU v1.0.2",
-        "body": "### What's New\n- Added update checker\n- Added About section",
+        "body": "\uFEFF## Lookout JIDU v1.0.2 (Android App)\n\n### What's New\n- **In-App Update Checker**: Checks latest release cleanly.\n- **About Section**: Added VinayKR GitHub card.\n\n### Verification\n- Package ID: io.vinaykr.lookout\n- SHA-256: abcdef1234",
         "html_url": "https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/tag/v1.0.2",
         "published_at": "2026-12-08T05:00:00Z",
         "assets": [
@@ -261,6 +261,10 @@ class LookoutParserAndFormatterTest {
     assertEquals("1.0.2", info.version)
     assertEquals("lookout-jidu-v1.0.2.apk", info.apkName)
     assertEquals(1510000L, info.apkSizeBytes)
+    assertEquals(3, info.changes.size)
+    assertEquals("What's New", info.changes[0].heading)
+    assertEquals("In-App Update Checker", info.changes[1].title)
+    assertEquals("Checks latest release cleanly.", info.changes[1].text)
     assertTrue(LookoutJsonParser.isNewerVersion("v1.0.2", "1.0.1"))
     assertFalse(LookoutJsonParser.isNewerVersion("v1.0.2", "1.0.2"))
     assertFalse(LookoutJsonParser.isNewerVersion("v1.0.1", "1.0.2"))

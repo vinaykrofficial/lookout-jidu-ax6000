@@ -1,9 +1,18 @@
 package io.vinaykr.lookout.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -24,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,10 +49,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.vinaykr.lookout.BuildConfig
 import io.vinaykr.lookout.data.AG_PRESETS
@@ -55,6 +70,7 @@ import io.vinaykr.lookout.ui.components.SectionHeader
 import io.vinaykr.lookout.ui.components.SegmentedPills
 import io.vinaykr.lookout.ui.components.StatusPill
 import io.vinaykr.lookout.ui.theme.LocalLookoutColors
+import kotlin.math.roundToInt
 
 private const val REPO_URL = "https://github.com/vinaykrofficial/lookout-jidu-ax6000"
 
@@ -88,10 +104,24 @@ fun SettingsScreen(
   onPollSecondsChange: (Int) -> Unit,
   onRouterUrlChange: (String) -> Unit,
   onCheckUpdates: () -> Unit,
+  onDownloadUpdate: () -> Unit,
+  onInstallUpdate: () -> Unit,
   onSignOut: () -> Unit,
 ) {
   val semantic = LocalLookoutColors.current
   val context = LocalContext.current
+  val unknownSourcesLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.StartActivityForResult(),
+  ) {
+    if (context.packageManager.canRequestPackageInstalls()) {
+      onInstallUpdate()
+    }
+  }
+  val notifPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) {
+    onDownloadUpdate()
+  }
   val openUrl: (String) -> Unit = { url ->
     runCatching {
       context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -511,12 +541,13 @@ fun SettingsScreen(
             KeyValueRow("APK Size", Formatters.bytes(info.apkSizeBytes))
           }
 
-          if (info.notes.isNotBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
+          if (info.changes.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
-              text = "Release Notes",
+              text = "Latest Build Changes (${info.tagName})",
               style = MaterialTheme.typography.labelLarge,
-              color = semantic.mutedText,
+              fontWeight = FontWeight.SemiBold,
+              color = semantic.accent,
             )
             Spacer(modifier = Modifier.height(6.dp))
             Surface(
@@ -524,39 +555,152 @@ fun SettingsScreen(
               color = semantic.pillSurface,
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Text(
-                text = formatReleaseNotes(info.notes),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+              Column(
                 modifier = Modifier.padding(12.dp),
-              )
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                info.changes.forEach { item ->
+                  if (!item.heading.isNullOrBlank()) {
+                    Text(
+                      text = item.heading,
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.Bold,
+                      color = semantic.accent,
+                    )
+                  } else {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.Top,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .padding(top = 7.dp)
+                          .size(6.dp)
+                          .clip(CircleShape)
+                          .background(semantic.accent),
+                      )
+                      Text(
+                        text = buildAnnotatedString {
+                          if (!item.title.isNullOrBlank()) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
+                              append("${item.title}: ")
+                            }
+                          }
+                          withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f))) {
+                            append(item.text)
+                          }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
+                  }
+                }
+              }
             }
           }
 
-          Spacer(modifier = Modifier.height(10.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            if (!info.apkUrl.isNullOrBlank()) {
+          Spacer(modifier = Modifier.height(12.dp))
+          if (updateState.downloading) {
+            val total = updateState.totalBytes.coerceAtLeast(1L)
+            val progress = (updateState.downloadedBytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            val pct = (progress * 100f).roundToInt()
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = "Downloading ${info.tagName}…",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                  color = semantic.accent,
+                )
+                Text(
+                  text = "$pct% • ${Formatters.bytes(updateState.downloadedBytes)} / ${Formatters.bytes(updateState.totalBytes)}",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = semantic.mutedText,
+                )
+              }
+              LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(7.dp)
+                  .clip(RoundedCornerShape(4.dp)),
+              )
+            }
+          } else if (updateState.downloadedFilePath != null) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
               Button(
-                onClick = { openUrl(info.apkUrl) },
+                onClick = {
+                  if (context.packageManager.canRequestPackageInstalls()) {
+                    onInstallUpdate()
+                  } else {
+                    val intent = Intent(
+                      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                      Uri.parse("package:${context.packageName}"),
+                    )
+                    unknownSourcesLauncher.launch(intent)
+                  }
+                },
+                enabled = !updateState.installing,
+                colors = ButtonDefaults.buttonColors(containerColor = semantic.good),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f),
               ) {
                 Text(
-                  text = if (updateState.updateAvailable) "Update to ${info.tagName}" else "Download APK",
+                  text = if (updateState.installing) "Upgrading…" else "Upgrade Now",
                   fontWeight = FontWeight.SemiBold,
                   maxLines = 1,
                 )
               }
+              OutlinedButton(
+                onClick = onDownloadUpdate,
+                enabled = !updateState.installing,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
+              ) {
+                Text("Re-download", maxLines = 1)
+              }
             }
-            OutlinedButton(
-              onClick = { openUrl(info.htmlUrl) },
-              shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.weight(1f),
+          } else {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Text("GitHub ↗", maxLines = 1)
+              if (!info.apkUrl.isNullOrBlank()) {
+                Button(
+                  onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                      notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                      onDownloadUpdate()
+                    }
+                  },
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text(
+                    text = if (updateState.updateAvailable) "Download ${info.tagName}" else "Download APK",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                  )
+                }
+              }
+              OutlinedButton(
+                onClick = { openUrl(info.htmlUrl) },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
+              ) {
+                Text("GitHub ↗", maxLines = 1)
+              }
             }
           }
         }
@@ -606,19 +750,6 @@ fun SettingsScreen(
       }
     }
   }
-}
-
-private fun formatReleaseNotes(raw: String): String {
-  return raw.lines()
-    .map { line ->
-      line.trim()
-        .replace(Regex("^#{1,6}\\s*"), "")
-        .replace(Regex("^[-*]\\s+"), "• ")
-        .replace("**", "")
-        .replace("`", "")
-    }
-    .filter { it.isNotBlank() }
-    .joinToString("\n")
 }
 
 @Composable

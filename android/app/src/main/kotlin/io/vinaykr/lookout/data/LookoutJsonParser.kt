@@ -552,17 +552,85 @@ object LookoutJsonParser {
         }
       }
     }
+    val body = o.optString("body", "").trim()
     return AppReleaseInfo(
       tagName = tag,
       version = version,
       title = o.optString("name", tag).ifBlank { tag },
-      notes = o.optString("body", "").trim(),
+      notes = body,
+      changes = extractReleaseChanges(body),
       htmlUrl = o.optString("html_url", "https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases"),
       apkUrl = apkUrl,
       apkName = apkName,
       apkSizeBytes = apkSize,
       publishedAt = o.optString("published_at", ""),
     )
+  }
+
+  fun extractReleaseChanges(rawBody: String): List<ReleaseNoteItem> {
+    if (rawBody.isBlank()) return emptyList()
+    val items = mutableListOf<ReleaseNoteItem>()
+    var inChangeSection = false
+    var sawAnySubHeading = false
+    val startSectionRegex = Regex("^(what'?s\\s+(new|fixed|changed)|changes|changelog|highlights|improvements|bug\\s*fixes|features)\\b.*", RegexOption.IGNORE_CASE)
+    val stopSectionRegex = Regex("^(verification|install|installation|checksums?|sha-?256|assets?|downloads?|requirements?)\\b.*", RegexOption.IGNORE_CASE)
+    val metaLineRegex = Regex("^(package\\s*id|apk\\s*size|sha-?256|verified\\s+visually|minimum\\s+sdk)\\b.*", RegexOption.IGNORE_CASE)
+
+    for (rawLine in rawBody.lines()) {
+      val trimmed = rawLine.trim().trimStart('\uFEFF').trim()
+      if (trimmed.isBlank()) continue
+
+      if (trimmed.startsWith("###")) {
+        sawAnySubHeading = true
+        val heading = trimmed.removePrefix("###").trim().trim('#').trim()
+        if (stopSectionRegex.matches(heading)) {
+          if (inChangeSection) break
+          inChangeSection = false
+        } else if (startSectionRegex.matches(heading)) {
+          inChangeSection = true
+          items += ReleaseNoteItem(heading = heading, text = "")
+        } else {
+          inChangeSection = true
+          items += ReleaseNoteItem(heading = heading, text = "")
+        }
+        continue
+      }
+
+      if (trimmed.startsWith("#")) {
+        // Top-level release banner e.g. "# / ## Lookout JIDU v1.0.4 (Android App)"
+        continue
+      }
+
+      if (sawAnySubHeading && !inChangeSection) continue
+
+      val bulletText = trimmed
+        .replace(Regex("^[-*]\\s+"), "")
+        .replace("`", "")
+        .trim()
+      if (bulletText.isBlank() || metaLineRegex.matches(bulletText)) continue
+
+      // Extract bold lead-in like "**Interactive 3D World Globe**: description"
+      val boldColon = Regex("^\\*\\*(.+?)\\*\\*\\s*[:\\-–—]?\\s*(.*)$").matchEntire(bulletText)
+      if (boldColon != null) {
+        val lead = boldColon.groupValues[1].trim().trimEnd(':')
+        val rest = boldColon.groupValues[2].replace("**", "").trim()
+        items += ReleaseNoteItem(
+          title = lead,
+          text = rest.ifBlank { lead },
+        )
+      } else {
+        val clean = bulletText.replace("**", "")
+        val colonIdx = clean.indexOf(':')
+        if (colonIdx in 3..42) {
+          val lead = clean.substring(0, colonIdx).trim()
+          val rest = clean.substring(colonIdx + 1).trim()
+          items += ReleaseNoteItem(title = lead, text = rest)
+        } else {
+          items += ReleaseNoteItem(text = clean)
+        }
+      }
+    }
+    return items
   }
 
   fun isNewerVersion(latest: String, current: String): Boolean {

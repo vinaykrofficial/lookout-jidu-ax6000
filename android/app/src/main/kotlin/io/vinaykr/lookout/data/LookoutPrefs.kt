@@ -41,6 +41,12 @@ class LookoutPrefs(context: Context) {
       prefs.edit().putInt(KEY_POLL_SEC, value.coerceIn(2, 10)).apply()
     }
 
+  var pendingAutoRelaunch: Boolean
+    get() = prefs.getBoolean(KEY_AUTO_RELAUNCH, false)
+    set(value) {
+      prefs.edit().putBoolean(KEY_AUTO_RELAUNCH, value).commit()
+    }
+
   fun clearKey() {
     prefs.edit().remove(KEY_ACCESS_KEY).apply()
   }
@@ -52,5 +58,6 @@ class LookoutPrefs(context: Context) {
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_REDACT_IPS = "redact_ips"
     private const val KEY_POLL_SEC = "poll_sec"
+    private const val KEY_AUTO_RELAUNCH = "pending_auto_relaunch"
   }
 }

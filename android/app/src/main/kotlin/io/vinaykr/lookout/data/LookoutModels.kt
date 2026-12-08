@@ -339,11 +339,18 @@ data class WifiRoomBand(
 
 data class CaptureResponse(val ok: Boolean, val readyIn: Int, val file: String?)
 
+data class ReleaseNoteItem(
+  val heading: String? = null,
+  val title: String? = null,
+  val text: String,
+)
+
 data class AppReleaseInfo(
   val tagName: String,
   val version: String,
   val title: String,
   val notes: String,
+  val changes: List<ReleaseNoteItem> = emptyList(),
   val htmlUrl: String,
   val apkUrl: String?,
   val apkName: String?,

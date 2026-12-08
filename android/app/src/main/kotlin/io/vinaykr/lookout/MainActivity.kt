@@ -54,6 +54,7 @@ import io.vinaykr.lookout.ui.theme.LookoutJIDUTheme
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    io.vinaykr.lookout.data.AppUpdater.cancelUpdateNotification(this)
     enableEdgeToEdge()
     setContent {
       val vm: LookoutViewModel = viewModel()
@@ -288,6 +289,8 @@ private fun LookoutApp(vm: LookoutViewModel) {
                   onPollSecondsChange = vm::updatePollSeconds,
                   onRouterUrlChange = vm::updateRouterUrl,
                   onCheckUpdates = { vm.checkForUpdates(silent = false) },
+                  onDownloadUpdate = vm::downloadUpdate,
+                  onInstallUpdate = vm::installDownloadedUpdate,
                   onSignOut = vm::signOut,
                 )
               }
