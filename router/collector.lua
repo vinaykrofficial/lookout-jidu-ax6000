@@ -2426,7 +2426,13 @@ local function step()
         querylog = ag.querylog, cache_mb = ag.cache_mb, filters_count = ag.filters_count,
         upstreams = ag.upstreams, doh = ag.doh,
         today = P.today.blocked or 0, total = P.today.dns or 0,
-        cached = P.today.cached or 0, fwd = P.today.fwd or 0, top = ab.top or {},
+        cached = P.today.cached or 0, fwd = P.today.fwd or 0,
+        top = (function()
+          -- Deep-copy so luci-lib-jsonc does not treat shared ab.top as a cycle and emit null
+          local l = {}
+          for i, v in ipairs(ab.top or {}) do l[i] = { v[1], v[2] } end
+          return l
+        end)(),
       }
     end)(),
     days = (function() local l = {}; for f in sh("ls " .. DAYS):gmatch("([%d%-]+)%.json") do l[#l + 1] = f end; if not l[1] or l[#l] ~= DAY.day then l[#l + 1] = DAY.day end; return l end)(),

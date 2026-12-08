@@ -576,7 +576,7 @@ function drawAd() {
     else if (!g.protection) { put('adBig', 'Paused'); sub = 'AdGuard DNS protection is paused.'; }
     else { const pct = q.today ? g.today / q.today * 100 : 0;
       put('adBig', (g.today || 0).toLocaleString()); sub = `ads and trackers blocked today${g.today && q.today ? `, ${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of all lookups` : ''}`;
-      list = (g.top || []).slice(0, 3).map(([d, c]) => `<div><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><span class="v">${c.toLocaleString()}</span></div>`).join(''); }
+      list = (g.top || (D.adblock && D.adblock.top) || []).slice(0, 3).map(([d, c]) => `<div><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><span class="v">${c.toLocaleString()}</span></div>`).join(''); }
     list += `<div><span class="note">${esc(g.mode || 'AdGuard Home')}${g.doh ? ' · DoH' : ''}</span><a class="lnk" href="${esc(agUrl())}" target="_blank" rel="noopener">Open UI ↗</a></div>`;
     put('adSub', sub); put('adList', list); $('adList').hidden = false;
     const tip = g.running ? `AdGuard Home (${g.filters_count || 0} filter lists, ${g.cache_mb || 4} MB cache).` : '';

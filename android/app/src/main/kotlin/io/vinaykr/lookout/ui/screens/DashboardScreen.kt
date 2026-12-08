@@ -337,6 +337,40 @@ fun DashboardScreen(
             modifier = Modifier.weight(1f),
           )
         }
+        val topBlocked = (if (isAg) ag.top.ifEmpty { ab.top } else ab.top).take(3)
+        if (active && topBlocked.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Text(
+            text = "Top blocked today",
+            style = MaterialTheme.typography.labelMedium,
+            color = semantic.mutedText,
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            topBlocked.forEach { item ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = item.name,
+                  style = MaterialTheme.typography.bodyMedium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text = "${item.count}",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                  color = semantic.mutedText,
+                )
+              }
+            }
+          }
+        }
       }
     }
 
