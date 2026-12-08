@@ -390,6 +390,14 @@ object LookoutJsonParser {
           for (i in 0 until hArr.length()) devTotal += hArr.optLong(i, 0L)
         }
       }
+      val caObj = geoObj.optJSONObject("ca")
+      val caMap = buildMap<String, Map<String, Long>> {
+        caObj?.keys()?.forEach { cc ->
+          put(cc, parseLongMap(caObj.optJSONObject(cc)))
+        }
+      }
+      val directOwners = parseLongMap(geoObj.optJSONObject("o"))
+      val mergedOwners = if (directOwners.isNotEmpty()) directOwners else ownersMap
       InsightDay(
         date = date,
         pingAvg = d.optDoubleList("p"),
@@ -398,8 +406,10 @@ object LookoutJsonParser {
         rxBytes = d.optLong("rx", 0L),
         hourlyBytesTotal = devTotal,
         geoCountries = parseLongMap(geoObj.optJSONObject("c")),
-        geoOwners = ownersMap,
+        geoOwners = mergedOwners,
         geoSources = parseLongMap(geoObj.optJSONObject("sr")),
+        geoAppsByCountry = caMap,
+        insideIspBytes = geoObj.optLong("ai", 0L),
       )
     }
 
@@ -436,7 +446,12 @@ object LookoutJsonParser {
       } else {
         emptyList()
       }
-      GeoNow(countries = parseLongMap(nw.optJSONObject("c")), top = topList)
+      GeoNow(
+        countries = parseLongMap(nw.optJSONObject("c")),
+        owners = parseLongMap(nw.optJSONObject("o")),
+        insideIspBytes = nw.optLong("ai", 0L),
+        top = topList,
+      )
     }
 
     val pqObj = o.optJSONObject("pq")

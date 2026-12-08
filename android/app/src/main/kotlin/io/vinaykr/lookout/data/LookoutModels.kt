@@ -280,12 +280,16 @@ data class InsightDay(
   val geoCountries: Map<String, Long>,
   val geoOwners: Map<String, Long>,
   val geoSources: Map<String, Long>,
+  val geoAppsByCountry: Map<String, Map<String, Long>> = emptyMap(),
+  val insideIspBytes: Long = 0L,
 )
 
 data class OutageEntry(val start: Long, val end: Long, val kind: String, val how: String)
 
 data class GeoNow(
   val countries: Map<String, Long>,
+  val owners: Map<String, Long> = emptyMap(),
+  val insideIspBytes: Long = 0L,
   val top: List<GeoTopProbe>,
 )
 

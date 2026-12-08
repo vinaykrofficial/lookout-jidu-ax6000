@@ -41,7 +41,9 @@ import io.vinaykr.lookout.data.InsightsData
 import io.vinaykr.lookout.data.LookoutState
 import io.vinaykr.lookout.data.WifiSurvey
 import io.vinaykr.lookout.ui.RoomMeasureState
+import io.vinaykr.lookout.ui.components.CountryTrafficEntry
 import io.vinaykr.lookout.ui.components.HorizontalFractionBar
+import io.vinaykr.lookout.ui.components.InteractiveGlobeCard
 import io.vinaykr.lookout.ui.components.IspBadge
 import io.vinaykr.lookout.ui.components.KeyValueRow
 import io.vinaykr.lookout.ui.components.LookoutCard
@@ -51,6 +53,7 @@ import io.vinaykr.lookout.ui.components.SegmentedPills
 import io.vinaykr.lookout.ui.components.SignalBars
 import io.vinaykr.lookout.ui.theme.LocalLookoutColors
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -357,7 +360,7 @@ fun NetworkScreen(
         }
 
         else -> {
-          // Where Data Goes (Geo & Server Owners)
+          // Where Data Goes (Interactive Globe, Geo & Server Owners)
           item {
             if (insights == null) {
               LookoutCard {
@@ -366,33 +369,161 @@ fun NetworkScreen(
                 Button(onClick = onRefreshInsights) { Text("Load Geo Data") }
               }
             } else {
-              val latest = insights.days.lastOrNull()
-              val countries = latest?.geoCountries?.entries
-                ?.sortedByDescending { it.value }
-                ?: emptyList()
-              val owners = latest?.geoOwners?.entries
-                ?.filter { it.key != "~" }
-                ?.sortedByDescending { it.value }
-                ?: emptyList()
-              val totalGeo = max(countries.sumOf { it.value }, 1L).toFloat()
+              var mapPeriodIdx by remember { mutableIntStateOf(1) } // 0 Now, 1 Today, 2 7d, 3 30d
+              var selectedCountry by remember { mutableStateOf<String?>("IN") }
+
+              val daySlice = when (mapPeriodIdx) {
+                0 -> emptyList()
+                1 -> insights.days.takeLast(1)
+                2 -> insights.days.takeLast(7)
+                else -> insights.days.takeLast(30)
+              }
+
+              val countryMap = remember(insights, mapPeriodIdx) {
+                if (mapPeriodIdx == 0) {
+                  insights.nowGeo?.countries ?: emptyMap()
+                } else {
+                  buildMap {
+                    daySlice.forEach { d ->
+                      d.geoCountries.forEach { (k, v) -> put(k, (get(k) ?: 0L) + v) }
+                    }
+                  }
+                }
+              }
+
+              val ownerMap = remember(insights, mapPeriodIdx) {
+                if (mapPeriodIdx == 0) {
+                  val direct = insights.nowGeo?.owners.orEmpty()
+                  if (direct.isNotEmpty()) direct else {
+                    buildMap {
+                      insights.nowGeo?.top.orEmpty().forEach { p ->
+                        val o = p.owner ?: return@forEach
+                        put(o, (get(o) ?: 0L) + p.bytes)
+                      }
+                    }
+                  }
+                } else {
+                  buildMap {
+                    daySlice.forEach { d ->
+                      d.geoOwners.forEach { (k, v) -> put(k, (get(k) ?: 0L) + v) }
+                    }
+                  }
+                }
+              }
+
+              val totalGeo = max(countryMap.values.sum(), 1L)
+              val realCountryRegex = remember { Regex("^[A-Z]{2}$") }
+              val countries = remember(countryMap) {
+                countryMap.entries
+                  .filter { it.value > 0L && realCountryRegex.matches(it.key) }
+                  .sortedByDescending { it.value }
+              }
+              val globeEntries = remember(countries, totalGeo) {
+                countries.map { (cc, b) ->
+                  CountryTrafficEntry(
+                    code = cc,
+                    bytes = b,
+                    pct = b.toDouble() / totalGeo * 100.0,
+                    isHome = cc == "IN",
+                  )
+                }
+              }
+
+              val homeBytes = countryMap["IN"] ?: 0L
+              val homePct = (homeBytes.toDouble() / totalGeo * 100.0).roundToInt()
+              val owners = remember(ownerMap) {
+                ownerMap.entries.filter { it.key != "~" && it.value > 0L }.sortedByDescending { it.value }
+              }
 
               Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SegmentedPills(
+                  options = listOf("Now", "Today", "7 days", "30 days"),
+                  selectedIndex = mapPeriodIdx,
+                  onSelect = { mapPeriodIdx = it },
+                )
+
+                LookoutCard {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column {
+                      Text(
+                        text = "$homePct% stays in India",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = semantic.good,
+                      )
+                      Text(
+                        text = "${countries.size} countries reached • ${Formatters.bytes(totalGeo)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = semantic.mutedText,
+                      )
+                    }
+                    insights.probeQueue?.let { pq ->
+                      Text(
+                        text = "${pq.done}/${pq.done + pq.todo} probed",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = semantic.accent,
+                      )
+                    }
+                  }
+                }
+
+                InteractiveGlobeCard(
+                  countries = globeEntries,
+                  selectedCountry = selectedCountry,
+                  onSelectCountry = { selectedCountry = it },
+                )
+
+                selectedCountry?.let { selCode ->
+                  val selBytes = countryMap[selCode]
+                  if (selBytes != null && selBytes > 0L) {
+                    val selPct = selBytes.toDouble() / totalGeo * 100.0
+                    val topApps = daySlice
+                      .flatMap { it.geoAppsByCountry[selCode]?.entries ?: emptySet() }
+                      .groupBy({ it.key }, { it.value })
+                      .mapValues { (_, vals) -> vals.sum() }
+                      .entries
+                      .filter { !it.key.startsWith("~") }
+                      .sortedByDescending { it.value }
+                      .take(4)
+                    LookoutCard {
+                      SectionHeader(
+                        title = "${Formatters.countryName(selCode)} ($selCode)",
+                        trailing = "${Formatters.bytes(selBytes)} (${String.format(java.util.Locale.US, "%.1f", selPct)}%)",
+                        trailingColor = semantic.accent,
+                      )
+                      if (topApps.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                          text = "Top services: ${topApps.joinToString(", ") { it.key }}",
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = semantic.mutedText,
+                        )
+                      }
+                    }
+                  }
+                }
+
                 LookoutCard {
                   SectionHeader(
-                    title = "Countries (${latest?.date ?: "Today"})",
-                    trailing = insights.probeQueue?.let { "${it.done} probed, ${it.todo} queued" },
+                    title = "Countries Reached",
+                    trailing = "${countries.size}",
                   )
                   Spacer(modifier = Modifier.height(10.dp))
                   if (countries.isEmpty()) {
                     Text("No country telemetry yet.", color = semantic.mutedText)
                   } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                      countries.take(10).forEach { (code, b) ->
+                      countries.take(12).forEach { (code, b) ->
                         HorizontalFractionBar(
                           label = "${Formatters.countryName(code)} ($code)",
                           valueText = Formatters.bytes(b),
-                          fraction = b / totalGeo,
+                          fraction = b / totalGeo.toFloat(),
                           color = if (code == "IN") semantic.good else semantic.accent,
+                          modifier = Modifier.clickable { selectedCountry = code },
                         )
                       }
                     }
