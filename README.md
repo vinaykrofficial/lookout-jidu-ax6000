@@ -28,49 +28,67 @@ served from OpenWrt at <code>http://192.168.2.1:8080/</code>. No extra hardware,
 ## Screenshots
 
 ### Dashboard
-Router status, auto-detected ISP ping & throughput, traffic history, AdGuard Home stats, Wi-Fi radios, top devices, retries, and Wi-Fi health.
+Router status, auto-detected Excitel ISP ping & throughput, traffic history, AdGuard Home stats, Wi-Fi radios, top devices, retries, and Wi-Fi health.
 
-![Dashboard](docs/dashboard.png)
+| Dark | Light |
+| --- | --- |
+| ![Dashboard (Dark)](docs/dashboard.png) | ![Dashboard (Light)](docs/dashboard-light.png) |
 
 ### Insights
 30-day uptime summary, evening latency tracking, outage log, weekly device activity heatmap, and daily data usage.
 
-![Insights](docs/insights.png)
+| Dark | Light |
+| --- | --- |
+| ![Insights (Dark)](docs/insights.png) | ![Insights (Light)](docs/insights-light.png) |
 
 ### Topology
 Live traffic flow from your ISP → JioRouter AX6000 → Wi-Fi radios & Wired (LAN) → connected devices.
 
-![Topology](docs/topology.png)
+| Dark | Light |
+| --- | --- |
+| ![Topology (Dark)](docs/topology.png) | ![Topology (Light)](docs/topology-light.png) |
 
 ### Wi-Fi Radios
 Channel, width (160 MHz), transmit power, client signal scatter, retries, and per-device Wi-Fi links.
 
-![Wi-Fi radios](docs/radios.png)
+| Dark | Light |
+| --- | --- |
+| ![Wi-Fi radios (Dark)](docs/radios.png) | ![Wi-Fi radios (Light)](docs/radios-light.png) |
 
 ### Client Devices
-Filterable device list with resolved hostnames, internet path trace, live connections, connectivity history, packet capture, and internet block controls.
+Filterable device list with resolved hostnames, Ethernet & Wi-Fi path trace, live connections, connectivity history, packet capture, and internet block controls.
 
-![Client devices](docs/devices.png)
+| Dark | Light |
+| --- | --- |
+| ![Client devices (Dark)](docs/devices.png) | ![Client devices (Light)](docs/devices-light.png) |
 
 ### Live Connections
 Real-time view of new internet connections opened by LAN devices.
 
-![Live connections](docs/live.png)
+| Dark | Light |
+| --- | --- |
+| ![Live connections (Dark)](docs/live.png) | ![Live connections (Light)](docs/live-light.png) |
 
 ### Logs
-Per-device daily bandwidth, app breakdown, and top queried sites.
+Per-device daily bandwidth, app breakdown, and top queried sites alongside live connectivity & router events.
 
-![Logs](docs/logs.png)
+| Dark | Light |
+| --- | --- |
+| ![Logs (Dark)](docs/logs.png) | ![Logs (Light)](docs/logs-light.png) |
 
 ### Settings & AdGuard Home
 Router hardware & resource usage, AdGuard Home service controls, protection toggles, upstream DoH presets, and theme/key settings.
 
-![Settings](docs/settings.png)
+| Dark | Light |
+| --- | --- |
+| ![Settings (Dark)](docs/settings.png) | ![Settings (Light)](docs/settings-light.png) |
 
 ### Where Your Data Goes (Map)
-Destination countries and network owners (populated when `router/geo.bin` is built and installed).
+3D globe, domestic vs. international routing, network owners (`Excitel`, Google, Meta, Amazon, Cloudflare), and destination countries.
 
-![Where your data goes](docs/map.png)
+| Dark | Light |
+| --- | --- |
+| ![Where your data goes (Dark)](docs/map.png) | ![Where your data goes (Light)](docs/map-light.png) |
 
 ## Quick Install on Jidu AX6000 (SSH)
 
