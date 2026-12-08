@@ -10,6 +10,22 @@ B=/usr/share/lookout
 D=/etc/lookout/data
 R=/tmp/lookout
 
+bar() {
+  _p=$1
+  _msg=$2
+  _w=24
+  _f=$((_p * _w / 100))
+  _e=$((_w - _f))
+  _fill=""
+  _empty=""
+  _i=0
+  while [ "$_i" -lt "$_f" ]; do _fill="${_fill}#"; _i=$((_i + 1)); done
+  _i=0
+  while [ "$_i" -lt "$_e" ]; do _empty="${_empty}-"; _i=$((_i + 1)); done
+  printf '[%s%s] %3d%%  %s\n' "$_fill" "$_empty" "$_p" "$_msg"
+}
+
+bar 45 "Checking OpenWrt dependencies..."
 # Ensure runtime packages on OpenWrt (apk on Snapshot, opkg on release builds)
 NEED=""
 command -v lua >/dev/null 2>&1 || NEED="$NEED lua"
@@ -43,6 +59,7 @@ command -v lua >/dev/null 2>&1 || { echo "ERROR: lua is required" >&2; exit 1; }
 lua -e 'require "luci.jsonc"' >/dev/null 2>&1 || { echo "ERROR: luci-lib-jsonc is required" >&2; exit 1; }
 lua -e 'require "nixio"' >/dev/null 2>&1 || { echo "ERROR: luci-lib-nixio is required" >&2; exit 1; }
 
+bar 60 "Installing lookout files & permissions..."
 # Stage into /usr/share/lookout if invoked from another directory
 mkdir -p "$B" "$D" "$R"
 if [ "$SRC" != "$B" ]; then
@@ -70,6 +87,7 @@ if [ -f "$D/turso.env" ]; then chmod 600 "$D/turso.env"; fi
 [ -s "$D/key" ] || lua -e 'local f=io.open("/dev/urandom","rb"); local s=f:read(12); f:close(); io.write((s:gsub(".",function(c) return string.format("%02x",c:byte()) end)))' > "$D/key"
 chmod 600 "$D/key"
 
+bar 75 "Configuring service & DNS query logging..."
 # UCI config & procd init script
 if [ ! -f /etc/config/lookout ] && [ -f "$B/lookout.config" ]; then
   cp "$B/lookout.config" /etc/config/lookout
@@ -110,6 +128,7 @@ if command -v uci >/dev/null 2>&1 && uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1
   fi
 fi
 
+bar 90 "Starting lookout service..."
 # Start / restart service
 if [ -x /etc/init.d/lookout ]; then
   /etc/init.d/lookout stop >/dev/null 2>&1 || true
@@ -127,5 +146,6 @@ fi
 PORT=$(uci -q get lookout.main.port 2>/dev/null || echo "8080")
 [ -n "$PORT" ] || PORT=8080
 
+bar 100 "Installation complete!"
 echo "lookout running: http://${LAN_IP}:${PORT}/  key: $(cat "$D/key")"
 [ -f "$D/turso.env" ] && echo "cloud log sync: on (uploads hourly)" || echo "cloud log sync: off"
