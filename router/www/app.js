@@ -31,6 +31,21 @@ const appLogo = (n, s) => { const a = APPS[n];
 const appTile = (n, s, cls = '') => { const a = APPS[n] || {};
   const bg = a.img ? 'var(--card)' : (a.bg || 'var(--soft)');
   return `<span class="atile ${cls} ${a.border || a.img ? 'bd' : ''}" style="background:${bg}">${appLogo(n, s)}</span>`; };
+const ispKey = (isp, org) => {
+  for (const k of [isp, org]) if (k && APPS[k]) return k;
+  const s = `${isp || ''} ${org || ''}`.toLowerCase();
+  if (s.includes('excitel')) return 'Excitel';
+  if (s.includes('jio')) return 'Jio';
+  if (s.includes('airtel')) return 'Airtel';
+  if (/\bact\b|atria/.test(s)) return 'ACT';
+  if (s.includes('vodafone') || /\bvi\b/.test(s)) return 'Vodafone Idea';
+  if (s.includes('tata play')) return 'Tata Play Fiber';
+  if (s.includes('tata')) return 'Tata Comm.';
+  if (s.includes('alliance')) return 'Alliance Broadband';
+  if (s.includes('you broadband')) return 'YOU Broadband';
+  return isp || org || 'ISP';
+};
+const ispTile = (isp, org, s = 14) => appTile(ispKey(isp, org), s, 'mini');
 
 /* ---------- formatting ---------- */
 const mbps = bps => { const v = bps / 1e6; return v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(1) : v >= .01 ? v.toFixed(2) : v > 0 ? '<0.01' : '0'; };
@@ -374,15 +389,15 @@ function drawHero() {
   put('hCap', `<span>${gl(st)}<b>${st === 'drop' ? 'Internet looks down' : st === 'slow' ? 'Internet is up, but slow to answer' : 'Internet is working'}</b></span>`
     + (crashes.length ? `<span>${gl('drop')}<button class="hlink" data-go="logs" data-lf="crash" data-tip="Last crash ${esc(ago(crashes[0][0]))}, at ${clk(crashes[0][0])}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</button></span>` : ''));
   const lt = v => num(v) ? Math.round(v) + ' ms' : '—', isp = w.isp || 'ISP';
-  put('hPings', [['Cloudflare', '1.1.1.1', L.cf], ['Google', '8.8.8.8', L.g], [isp, 'the first ISP / gateway hop', L.isp]].map(([n, to, v]) =>
-    `<span tabindex="0" data-tip="${esc(n)}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}" aria-label="${esc(n)} ${lt(v)}">${appTile(n, 11, 'mini')}${lt(v)}</span>`).join(''));
+  put('hPings', [['Cloudflare', '1.1.1.1', L.cf], ['Google', '8.8.8.8', L.g], [isp, 'the first ISP / gateway hop', L.isp]].map(([n, to, v], i) =>
+    `<span tabindex="0" data-tip="${esc(n)}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}" aria-label="${esc(n)} ${lt(v)}">${i === 2 ? ispTile(isp, w.isp_org, 13) : appTile(n, 11, 'mini')}${lt(v)}</span>`).join(''));
   put('hDn', mbps(w.down || 0)); put('hUp', mbps(w.up || 0));
   sparkInto($('hSpark'), sp);
   $('hSpark').dataset.tip = sp.length > 1 ? `Download over the last ${sp.length} samples, peak ${Math.max(...sp).toFixed(1)} Mbps` : '';
   const c = r.conntrack;
   put('hKv', `<div tabindex="0" data-tip="Since midnight: ↓ ${bytes(w.today_rx || 0)} ↑ ${bytes(w.today_tx || 0)}"><span class="k">Data used today</span><span class="v">${bytes((w.today_rx || 0) + (w.today_tx || 0))}</span></div>
     <div><span class="k">Online</span><span class="v">${plural(D.devices.length, 'device')}${num(c) ? `, ${c >= 1e4 ? (c / 1e3).toFixed(1) + 'k' : c.toLocaleString()} connections` : ''}</span></div>
-    <div><span class="k">${appTile(isp, 11, 'mini')}${esc(isp)}</span><span class="v"><a href="https://speed.cloudflare.com/" target="_blank" rel="noopener">Speed test ↗</a></span></div>
+    <div><span class="k">${ispTile(isp, w.isp_org, 14)}${esc(isp)}</span><span class="v"><a href="https://speed.cloudflare.com/" target="_blank" rel="noopener">Speed test ↗</a></span></div>
     <div><span class="k">WAN IP</span><span class="v sen">${esc(w.ip || '—')}</span></div>
     <div><span class="k">Gateway IP</span><span class="v sen">${esc(r.lan_ip || '—')}</span></div>`);
   put('hFoot', [r.fw, r.soc].filter(Boolean).map(esc).join(' · '));
