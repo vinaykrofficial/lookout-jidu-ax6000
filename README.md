@@ -197,6 +197,57 @@ A lightweight (`~1.4 MB`), native Kotlin + Jetpack Compose Material 3 Android ap
 
 Download the signed APK from [**GitHub Releases**](https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases) or build from source in [`android/`](android/).
 
+### Android App Screenshots
+
+#### Dashboard
+Live throughput sparkline, Excitel ISP badge & ping latency, interactive traffic charts, and AdGuard Home status.
+
+| Dark | Light |
+| :---: | :---: |
+| <img src="docs/android-dashboard.png" width="270" alt="Android Dashboard (Dark)"> | <img src="docs/android-dashboard-light.png" width="270" alt="Android Dashboard (Light)"> |
+
+#### Devices
+Filterable client list with live throughput, Wi-Fi signal strength, private MAC indicator, and one-tap controls.
+
+| Dark | Light |
+| :---: | :---: |
+| <img src="docs/android-devices.png" width="270" alt="Android Devices (Dark)"> | <img src="docs/android-devices-light.png" width="270" alt="Android Devices (Light)"> |
+
+#### Network Topology
+Live path from WAN ISP through JioRouter AX6000 to 5 GHz Wi-Fi, 2.4 GHz Wi-Fi, and Wired Ethernet ports.
+
+| Dark | Light |
+| :---: | :---: |
+| <img src="docs/android-network.png" width="270" alt="Android Network Topology (Dark)"> | <img src="docs/android-network-light.png" width="270" alt="Android Network Topology (Light)"> |
+
+#### Where Your Data Goes (World Map)
+Interactive 3D globe showing domestic vs. international routing, country share badges, and behind-globe quick turns.
+
+| Dark | Light |
+| :---: | :---: |
+| <img src="docs/android-map.png" width="270" alt="Android Where Your Data Goes Map (Dark)"> | <img src="docs/android-map-light.png" width="270" alt="Android Where Your Data Goes Map (Light)"> |
+
+#### Insights
+30-day reliability score, hourly ping latency chart, daily data usage history, and outage log.
+
+| Dark | Light |
+| :---: | :---: |
+| <img src="docs/android-insights.png" width="270" alt="Android Insights (Dark)"> | <img src="docs/android-insights-light.png" width="270" alt="Android Insights (Light)"> |
+
+#### AdGuard Home & Settings
+Service controls (`Restart` / `Stop`), all six AdGuard protection toggles, and upstream DoH/DNS preset chips.
+
+| Dark | Light |
+| :---: | :---: |
+| <img src="docs/android-settings.png" width="270" alt="Android Settings and AdGuard Home (Dark)"> | <img src="docs/android-settings-light.png" width="270" alt="Android Settings and AdGuard Home (Light)"> |
+
+#### In-App Updates & About
+Latest build release notes viewer, one-tap APK downloader & installer with auto-relaunch, and developer credits.
+
+| Dark | Light |
+| :---: | :---: |
+| <img src="docs/android-updates.png" width="270" alt="Android App Updates and About (Dark)"> | <img src="docs/android-updates-light.png" width="270" alt="Android App Updates and About (Light)"> |
+
 ## Credits
 
 - Upstream project: [TheRohit/lookout](https://github.com/TheRohit/lookout)
