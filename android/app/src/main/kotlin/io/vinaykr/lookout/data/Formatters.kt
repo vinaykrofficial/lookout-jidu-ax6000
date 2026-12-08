@@ -100,7 +100,7 @@ object Formatters {
       "excitel" in s -> "Excitel"
       "airtel" in s || "bharti" in s -> "Airtel"
       "jio" in s || "reliance" in s -> "Jio"
-      "act" in s || "atria" in s -> "ACT Fibernet"
+      Regex("\\bact\\b").containsMatchIn(s) || "act fibernet" in s || "atria" in s -> "ACT Fibernet"
       "bsnl" in s -> "BSNL"
       "hathway" in s -> "Hathway"
       "tata" in s -> "Tata Play Fiber"

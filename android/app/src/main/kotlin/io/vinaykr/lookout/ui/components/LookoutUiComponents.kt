@@ -1,6 +1,7 @@
 package io.vinaykr.lookout.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,9 +31,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.vinaykr.lookout.R
 import io.vinaykr.lookout.data.DeviceInfo
 import io.vinaykr.lookout.data.Formatters
 import io.vinaykr.lookout.ui.theme.LocalLookoutColors
@@ -198,38 +203,51 @@ fun KeyValueRow(
 
 @Composable
 fun IspBadge(isp: String?, org: String?, modifier: Modifier = Modifier) {
+  val semantic = LocalLookoutColors.current
   val label = Formatters.ispDisplayName(isp, org)
-  val low = label.lowercase()
-  val (bg, fg, short) = when {
-    "excitel" in low -> Triple(Color(0xFF3E1866), Color(0xFFD7A8FF), "EX")
-    "airtel" in low -> Triple(Color(0xFF5A1515), Color(0xFFFF8888), "AR")
-    "jio" in low -> Triple(Color(0xFF102A6B), Color(0xFF7CB2FF), "JIO")
-    "act" in low -> Triple(Color(0xFF631818), Color(0xFFFF9898), "ACT")
-    "bsnl" in low -> Triple(Color(0xFF143C68), Color(0xFF83C5FF), "BS")
-    "tata" in low -> Triple(Color(0xFF132D58), Color(0xFF7AB8FF), "TP")
-    else -> Triple(Color(0xFF233044), Color(0xFFB5C7E3), label.take(2).uppercase())
+  val low = "${isp.orEmpty()} ${org.orEmpty()} $label".lowercase()
+  val drawableRes = when {
+    "excitel" in low -> R.drawable.isp_excitel
+    "airtel" in low || "bharti" in low -> R.drawable.isp_airtel
+    "jio" in low || "reliance" in low -> R.drawable.isp_jio
+    Regex("\\bact\\b").containsMatchIn(low) || "act fibernet" in low || "atria" in low -> R.drawable.isp_act
+    "tata" in low -> R.drawable.isp_tataplay
+    "you broadband" in low -> R.drawable.isp_you
+    else -> null
   }
   Row(
     modifier = modifier,
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Surface(
-      shape = RoundedCornerShape(6.dp),
-      color = bg,
+      modifier = Modifier.size(26.dp),
+      shape = RoundedCornerShape(7.dp),
+      color = Color.White,
+      border = BorderStroke(1.dp, semantic.cardBorder),
     ) {
-      Text(
-        text = short,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        color = fg,
-        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-      )
+      if (drawableRes != null) {
+        Image(
+          painter = painterResource(drawableRes),
+          contentDescription = "$label logo",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(if (drawableRes == R.drawable.isp_excitel || drawableRes == R.drawable.isp_tataplay) 2.dp else 0.dp),
+        )
+      } else {
+        Image(
+          painter = painterResource(R.drawable.isp_generic),
+          contentDescription = "$label logo",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
     }
     Text(
       text = label,
-      style = MaterialTheme.typography.bodyMedium,
-      fontWeight = FontWeight.Medium,
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.SemiBold,
       color = MaterialTheme.colorScheme.onSurface,
     )
   }

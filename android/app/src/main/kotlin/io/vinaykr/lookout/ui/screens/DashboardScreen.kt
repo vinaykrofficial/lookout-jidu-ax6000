@@ -140,7 +140,7 @@ fun DashboardScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               Text(
                 text = "↓ ${Formatters.mbpsValue(state.wan.downBps)}",
@@ -156,16 +156,17 @@ fun DashboardScreen(
               )
             }
             Text(
-              text = "↑ ${Formatters.mbpsWithUnit(state.wan.upBps)}  •  Today ↓ ${Formatters.bytes(state.wan.todayRx)} / ↑ ${Formatters.bytes(state.wan.todayTx)}",
+              text = "↑ ${Formatters.mbpsWithUnit(state.wan.upBps)} • Today ↓ ${Formatters.bytes(state.wan.todayRx)} / ↑ ${Formatters.bytes(state.wan.todayTx)}",
               style = MaterialTheme.typography.bodyMedium,
               color = semantic.mutedText,
             )
           }
+          Spacer(modifier = Modifier.width(12.dp))
           MiniSparkline(
             values = state.wan.spark.takeLast(36),
             color = semantic.accent,
             modifier = Modifier
-              .width(94.dp)
+              .width(84.dp)
               .height(38.dp),
           )
         }
