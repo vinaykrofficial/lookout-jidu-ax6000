@@ -1,0 +1,887 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Lookout JIDU — Network Intelligence &amp; Android Control for OpenWrt AX6000</title>
+<meta name="description" content="A UniFi-style network dashboard running directly on Jidu AX6000 (Model 6411) OpenWrt routers alongside a native Material 3 Android companion app.">
+<meta property="og:title" content="Lookout JIDU — Router &amp; Android Network Intelligence">
+<meta property="og:description" content="Live per-device traffic, 3D data map, Wi-Fi health, AdGuard Home controls, and 30-day history directly from OpenWrt.">
+<meta property="og:image" content="docs/og.png">
+<script>
+(function(){
+  try {
+    var saved = localStorage.getItem('lk_lp_theme');
+    var pref = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = pref;
+  } catch (e) {}
+})();
+</script>
+<style>
+  :root {
+    --bg: #f3efe6;
+    --panel: #faf7f0;
+    --panel-2: #efeae0;
+    --line: #e2dcd0;
+    --line-soft: #ece6db;
+    --ink: #1f1d1a;
+    --ink-dim: #4d4840;
+    --muted: #787168;
+    --accent: #3b82f6;
+    --accent-deep: #1d4ed8;
+    --accent-soft: rgba(59, 130, 246, .14);
+    --good: #16a34a;
+    --code: #111114;
+    --code-ink: #f4f4f6;
+    --code-muted: #828290;
+    --shadow: 0 22px 54px -22px rgba(24, 22, 18, .18), 0 4px 12px rgba(24, 22, 18, .06);
+  }
+  :root[data-theme="dark"] {
+    --bg: #09090b;
+    --panel: #111114;
+    --panel-2: #18181d;
+    --line: #27272e;
+    --line-soft: #1d1d24;
+    --ink: #f4f4f6;
+    --ink-dim: #b4b4c0;
+    --muted: #828290;
+    --accent: #3b82f6;
+    --accent-deep: #60a5fa;
+    --accent-soft: rgba(59, 130, 246, .14);
+    --good: #34d399;
+    --shadow: 0 28px 70px -24px rgba(0, 0, 0, .72), 0 6px 18px rgba(0, 0, 0, .4);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font: 15.5px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(1080px 580px at 92% -6%, rgba(59, 130, 246, .09), transparent 56%),
+      var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-deep); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+  }
+
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 1.25rem;
+  }
+
+  /* Sticky Navigation */
+  nav.top {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    height: 76px;
+    display: flex;
+    align-items: center;
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-inner {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    color: var(--ink);
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    text-decoration: none;
+  }
+  .brand:hover { text-decoration: none; }
+  .brand-mark {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(180deg, #2563eb, #1d4ed8);
+    color: #fff;
+    box-shadow: 0 8px 20px -6px rgba(37, 99, 235, .6);
+    flex: none;
+  }
+  .brand-text { display: flex; flex-direction: column; line-height: 1.1; }
+  .brand-text strong { font-size: 1.08rem; }
+  .brand-text span {
+    font-size: 0.65rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 650;
+    margin-top: 2px;
+  }
+
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 1.2rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .nav-links a {
+    color: var(--ink-dim);
+    font-weight: 500;
+    font-size: 0.94rem;
+  }
+  .nav-links a:hover { color: var(--ink); text-decoration: none; }
+
+  .theme-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .42rem .72rem;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink-dim);
+    font: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .theme-btn:hover { color: var(--ink); border-color: var(--accent); }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    padding: .68rem 1.15rem;
+    border-radius: 11px;
+    font-weight: 650;
+    font-size: 0.94rem;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+    text-decoration: none;
+  }
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+  .btn-primary {
+    background: linear-gradient(180deg, #2563eb, #1d4ed8);
+    color: #fff;
+    box-shadow: 0 10px 24px -10px rgba(37, 99, 235, .75);
+  }
+  .btn-ghost {
+    background: var(--panel);
+    color: var(--ink);
+    border-color: var(--line);
+  }
+  .btn-ghost:hover { border-color: var(--accent); }
+  .btn-sm { padding: .44rem .82rem; font-size: 0.86rem; border-radius: 9px; }
+
+  /* Hero */
+  header.hero { padding: 4rem 0 2.75rem; }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.18fr;
+    gap: 2.4rem;
+    align-items: center;
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .32rem .72rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-deep);
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: .95rem 0 .85rem;
+    font-size: clamp(2.1rem, 4.3vw, 3.2rem);
+    line-height: 1.08;
+    letter-spacing: -0.028em;
+    font-weight: 800;
+  }
+  h1 .hl { color: var(--accent-deep); }
+  .lead {
+    margin: 0;
+    color: var(--ink-dim);
+    font-size: 1.04rem;
+    max-width: 54ch;
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    margin-top: 1.45rem;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, max-content));
+    gap: .5rem 1.45rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ink-dim);
+    font-size: 0.88rem;
+  }
+  .facts li { display: flex; align-items: center; gap: .45rem; }
+  .facts li::before { content: "✓"; color: var(--good); font-weight: 800; }
+
+  .shot {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 10px;
+    box-shadow: var(--shadow);
+  }
+  .shot img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+  }
+
+  /* Sections */
+  section { padding: 3.5rem 0; }
+  section.alt {
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  h2 {
+    margin: 0 0 .5rem;
+    font-size: clamp(1.55rem, 2.9vw, 2.1rem);
+    letter-spacing: -0.02em;
+    line-height: 1.16;
+  }
+  .sub {
+    margin: 0 0 1.85rem;
+    color: var(--ink-dim);
+    max-width: 68ch;
+  }
+
+  /* Feature cards */
+  .grid3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.15rem;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 1.35rem;
+  }
+  section.alt .card { background: var(--bg); }
+  .ic {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: var(--accent-soft);
+    color: var(--accent-deep);
+    margin-bottom: .9rem;
+  }
+  .card h3 {
+    margin: 0 0 .42rem;
+    font-size: 1.04rem;
+    letter-spacing: -0.01em;
+  }
+  .card p {
+    margin: 0;
+    color: var(--ink-dim);
+    font-size: 0.92rem;
+    line-height: 1.55;
+  }
+
+  /* Install Grid */
+  .install-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.15rem;
+  }
+  .tab {
+    background: var(--code);
+    color: var(--code-ink);
+    border: 1px solid #27272e;
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .tab-h {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .78rem 1rem;
+    border-bottom: 1px solid #222229;
+    font-size: 0.85rem;
+  }
+  .tab-h strong { color: #93c5fd; font-weight: 650; }
+  .tab-h-right { display: flex; align-items: center; gap: .6rem; color: var(--code-muted); font-size: 0.8rem; }
+  .copy-btn {
+    background: #1b1b22;
+    color: #d4d4dc;
+    border: 1px solid #2e2e38;
+    border-radius: 7px;
+    padding: .24rem .55rem;
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .copy-btn:hover { border-color: #60a5fa; color: #fff; }
+  .tab pre {
+    margin: 0;
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    font-size: 0.86rem;
+    line-height: 1.62;
+    color: var(--code-ink);
+    flex: 1;
+  }
+  .tab .cm { color: var(--code-muted); }
+  .tab .cmd { color: #60a5fa; }
+  .tab-foot {
+    padding: .8rem 1.1rem;
+    border-top: 1px solid #222229;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    font-size: 0.84rem;
+    color: #b4b4c0;
+  }
+  .install-note {
+    margin: 1.15rem 0 0;
+    color: var(--ink-dim);
+    font-size: 0.92rem;
+  }
+
+  /* Galleries */
+  .gal {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.35rem;
+  }
+  figure {
+    margin: 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 12px;
+  }
+  figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid var(--line-soft);
+  }
+  figcaption {
+    margin-top: .72rem;
+    padding: 0 .25rem .15rem;
+    font-size: 0.9rem;
+    color: var(--ink-dim);
+  }
+  figcaption strong { color: var(--ink); }
+
+  .gal-mobile {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1.15rem;
+  }
+  .gal-mobile figure {
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .gal-mobile figure img {
+    width: 100%;
+    max-width: 245px;
+    border-radius: 16px;
+  }
+  .gal-mobile figcaption { width: 100%; text-align: left; }
+
+  /* Comparison Table */
+  .cmp-wrap {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  table.cmp {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+  }
+  .cmp th, .cmp td {
+    text-align: left;
+    padding: .92rem 1.1rem;
+    border-bottom: 1px solid var(--line-soft);
+    vertical-align: top;
+  }
+  .cmp thead th {
+    background: var(--panel-2);
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .cmp tbody tr:last-child td { border-bottom: 0; }
+  .cmp td:first-child { font-weight: 600; color: var(--ink); width: 27%; }
+  .cmp td.yes { color: var(--good); font-weight: 500; }
+  .cmp td:last-child { color: var(--ink-dim); }
+
+  /* Callout */
+  .callout {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    border-radius: 12px;
+    padding: 1rem 1.25rem;
+    color: var(--ink-dim);
+    font-size: 0.94rem;
+  }
+  .callout strong { color: var(--ink); }
+
+  /* Footer */
+  footer {
+    padding: 2.3rem 0 3rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.88rem;
+  }
+  .foot-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .foot-left {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+  }
+  .foot-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .foot-links a { color: var(--ink-dim); }
+  .foot-links a:hover { color: var(--ink); }
+
+  @media (max-width: 960px) {
+    .hero-grid, .grid3, .install-grid, .gal { grid-template-columns: 1fr; }
+    .gal-mobile { grid-template-columns: repeat(2, 1fr); }
+    .nav-links li.hide { display: none; }
+    header.hero { padding-top: 2.4rem; }
+  }
+  @media (max-width: 560px) {
+    .gal-mobile { grid-template-columns: 1fr; }
+    .facts { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="top">
+  <div class="wrap nav-inner">
+    <a class="brand" href="./">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <strong>Lookout JIDU</strong>
+        <span>OpenWrt AX6000 &amp; Android App</span>
+      </span>
+    </a>
+
+    <ul class="nav-links">
+      <li class="hide"><a href="#features">Features</a></li>
+      <li class="hide"><a href="#tour">Web UI</a></li>
+      <li class="hide"><a href="#android">Android App</a></li>
+      <li><a href="demo/">Live Demo</a></li>
+      <li><a href="#install">Install</a></li>
+      <li>
+        <button class="theme-btn" id="themeBtn" type="button" aria-label="Toggle Dark or Light preview theme">
+          <span id="themeIcon">☾</span>
+          <span id="themeLabel">Theme</span>
+        </button>
+      </li>
+      <li><a class="btn btn-ghost btn-sm" href="https://github.com/vinaykrofficial/lookout-jidu-ax6000" target="_blank" rel="noopener">GitHub</a></li>
+    </ul>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow">Jidu / JioRouter AX6000 · OpenWrt Snapshot · Port :8080</span>
+      <h1>Router visibility, <span class="hl">without the guesswork.</span></h1>
+      <p class="lead">
+        Lookout JIDU runs directly on your Jidu AX6000 (Model 6411) OpenWrt router alongside LuCI and AdGuard Home — live per-device traffic, interactive 3D world map, Wi-Fi health, and 30 days of history, paired with a native Jetpack Compose Android app.
+      </p>
+      <div class="cta">
+        <a class="btn btn-primary" href="demo/">Try Live Demo &rarr;</a>
+        <a class="btn btn-ghost" href="https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest" target="_blank" rel="noopener">Android APK</a>
+        <a class="btn btn-ghost" href="#install">Install on Router</a>
+      </div>
+      <ul class="facts">
+        <li>Offline-first on router (no cloud required)</li>
+        <li>Auto-detects LAN, WAN &amp; ISP (Excitel, ACT, Jio…)</li>
+        <li>AdGuard Home + native fw4 nftables blocking</li>
+        <li>LuCI (:80) &amp; AdGuard (:3000) untouched</li>
+        <li>Dynamic ath11k / mt76 Wi-Fi radio discovery</li>
+        <li>Native Material 3 Android app (~1.5 MB)</li>
+      </ul>
+    </div>
+    <div class="shot">
+      <img class="themed-img" data-dark="docs/dashboard.png" data-light="docs/dashboard-light.png" src="docs/dashboard.png" alt="Lookout JIDU Web Dashboard showing JioRouter AX6000 live traffic, ISP probes, radios, and AdGuard Home">
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Everything happening on your network, crystal clear</h2>
+    <p class="sub">
+      Designed for real home networks on OpenWrt Snapshot — every client IP, resolved hostname, DNS lookup, radio retry metric, and AdGuard Home toggle in one responsive view.
+    </p>
+
+    <div class="grid3">
+      <div class="card">
+        <div class="ic" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        </div>
+        <h3>Live Throughput &amp; ISP Health</h3>
+        <p>Instant WAN sparkline, <code>1h</code> / <code>24h</code> / <code>7d</code> / <code>30d</code> Internet, Wi-Fi, and Conntrack charts, plus automatic ISP ASN detection and live ping probes to Cloudflare, Google, and your ISP gateway.</p>
+      </div>
+
+      <div class="card">
+        <div class="ic" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        </div>
+        <h3>Client Trace, Block &amp; PCAP</h3>
+        <p>Resolves names via DHCP leases, UCI static hosts, <code>odhcpd</code>, and AdGuard clients. Inspect active apps, trace Ethernet/AP hops, pause internet cleanly with <code>nftables</code>, or capture 30s <code>.pcap</code> traces.</p>
+      </div>
+
+      <div class="card">
+        <div class="ic" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
+        <h3>Full AdGuard Home Control</h3>
+        <p>Start, stop, or restart AdGuard Home safely, flip Protection, DNS Filtering, Safe Browsing, Parental Control, Safe Search, Query Logging, DoH presets, and view top blocked domains right from Web UI or Android.</p>
+      </div>
+
+      <div class="card">
+        <div class="ic" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        </div>
+        <h3>3D World Data Map</h3>
+        <p>Interactive dotted globe mapping destination countries, domestic vs. international traffic ratios, major ASNs &amp; CDNs (Google, Meta, Amazon, Cloudflare), and live server probes — on both desktop and mobile.</p>
+      </div>
+
+      <div class="card">
+        <div class="ic" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+        </div>
+        <h3>Wi-Fi Health &amp; Room Coverage</h3>
+        <p>Discovers <code>ath11k</code> / <code>mt76</code> radios dynamically via <code>iw dev</code>. Tracks 160 MHz width, signal scatter, packet retries, plus a 10-sample median room coverage tester saved right inside the UI.</p>
+      </div>
+
+      <div class="card">
+        <div class="ic" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+        </div>
+        <h3>Native Android Companion App</h3>
+        <p>Built in Kotlin + Jetpack Compose Material 3 (<code>~1.5 MB</code>). Includes every Dashboard, Device, Network, 3D World Map, Insights, and AdGuard setting — plus privacy IP redaction and one-tap in-app APK upgrades.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="install">
+  <div class="wrap">
+    <h2>Install on Router &amp; Android in under a minute</h2>
+    <p class="sub">
+      Runs on OpenWrt Snapshot (<code>apk</code> or <code>opkg</code>) at <code>http://192.168.2.1:8080/</code> so it never conflicts with LuCI, NetGrip, or AdGuard Home.
+    </p>
+
+    <div class="install-grid">
+      <div class="tab">
+        <div class="tab-h">
+          <strong>One-line router installer</strong>
+          <div class="tab-h-right">
+            <span>SSH · OpenWrt root</span>
+            <button class="copy-btn" type="button" data-copy="ssh-install">Copy</button>
+          </div>
+        </div>
+        <pre id="ssh-install"><span class="cm"># Connect to your Jidu / JioRouter AX6000</span>
+ssh root@192.168.2.1
+
+<span class="cm"># Install &amp; start Lookout as a persistent procd service</span>
+<span class="cmd">curl -fsSL https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh</span>
+
+<span class="cm"># Or using wget / uclient-fetch:</span>
+wget -qO- https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh</pre>
+        <div class="tab-foot">
+          <span>Access key saved to <code>/etc/lookout/data/key</code></span>
+          <span>Auto-installs Lua, nixio &amp; iw</span>
+        </div>
+      </div>
+
+      <div class="tab">
+        <div class="tab-h">
+          <strong>Android Companion App (Lookout JIDU)</strong>
+          <div class="tab-h-right">
+            <span>v1.0.6 · ~1.5 MB</span>
+            <button class="copy-btn" type="button" data-copy="android-cfg">Copy</button>
+          </div>
+        </div>
+        <pre id="android-cfg"><span class="cm"># 1. Grab the signed release APK on your Android phone (Android 8.0+)</span>
+https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest
+
+<span class="cm"># 2. Enter your router URL &amp; access key from the installer</span>
+<span class="cmd">http://192.168.2.1:8080</span>
+
+<span class="cm"># 3. Future updates install directly inside Settings → App Updates</span>
+<span class="cm">#    with live progress download &amp; automatic relaunch</span></pre>
+        <div class="tab-foot">
+          <span>Supports Dark, Light &amp; Privacy IP-redact mode</span>
+          <a href="https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest" target="_blank" rel="noopener">Download APK &rarr;</a>
+        </div>
+      </div>
+    </div>
+
+    <p class="install-note">
+      Need to pause or remove? Stop anytime with <code>/etc/init.d/lookout stop</code> or uninstall cleanly with <code>/usr/share/lookout/uninstall.sh</code> — LuCI, AdGuard Home, and existing firewall rules stay untouched.
+    </p>
+  </div>
+</section>
+
+<section id="tour">
+  <div class="wrap">
+    <h2>Web UI Screenshots</h2>
+    <p class="sub">
+      Captured directly from a live JioRouter AX6000 in both Dark and Light themes (toggle preview theme in the top bar), or <a href="demo/">launch the interactive demo</a> to explore live data in your browser.
+    </p>
+
+    <div class="gal">
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/map.png" data-light="docs/map-light.png" src="docs/map.png" alt="Where Your Data Goes 3D globe and destination ASNs">
+        <figcaption><strong>Where Your Data Goes.</strong> Interactive 3D globe showing domestic vs. international traffic, server owners, and destination countries.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/topology.png" data-light="docs/topology-light.png" src="docs/topology.png" alt="Network Topology from ISP to Wi-Fi and LAN devices">
+        <figcaption><strong>Network Topology.</strong> Real-time flow from your ISP through JioRouter AX6000 to 5 GHz radios and wired Ethernet ports.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/devices.png" data-light="docs/devices-light.png" src="docs/devices.png" alt="Client devices list, hop trace, activity chart and block button">
+        <figcaption><strong>Client Devices.</strong> Resolved device names, hop trace, active apps, 24h activity, 30s <code>.pcap</code> captures, and internet block toggle.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/radios.png" data-light="docs/radios-light.png" src="docs/radios.png" alt="Wi-Fi radios channel width, TX power and signal scatter">
+        <figcaption><strong>Wi-Fi Radios.</strong> Channel width (160 MHz), transmit power, client signal scatter, retries, and room coverage tester.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/insights.png" data-light="docs/insights-light.png" src="docs/insights.png" alt="30-day uptime insights, evening ping bars and device heatmap">
+        <figcaption><strong>30-Day Insights.</strong> Uptime percentage, evening ping latency tracking, outage history log, and weekly client activity heatmap.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/live.png" data-light="docs/live-light.png" src="docs/live.png" alt="Live outbound internet connections feed">
+        <figcaption><strong>Live Connections.</strong> Real-time stream of new outbound connections opened by devices on your LAN.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/logs.png" data-light="docs/logs-light.png" src="docs/logs.png" alt="Daily device bandwidth, apps breakdown and router events log">
+        <figcaption><strong>Daily Usage &amp; Logs.</strong> Per-device daily bandwidth, top queried sites, app breakdown, and searchable connectivity events.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/settings.png" data-light="docs/settings-light.png" src="docs/settings.png" alt="Settings and AdGuard Home service toggles and upstreams">
+        <figcaption><strong>Settings &amp; AdGuard Home.</strong> Service controls, all six DNS protection toggles, upstream DoH presets, and theme settings.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="android">
+  <div class="wrap">
+    <h2>Android Companion App</h2>
+    <p class="sub">
+      Full router visibility and AdGuard Home control in a lightweight Jetpack Compose app — complete with an interactive 3D world map and built-in release updater.
+    </p>
+
+    <div class="gal-mobile">
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/android-dashboard.png" data-light="docs/android-dashboard-light.png" src="docs/android-dashboard.png" alt="Android app Dashboard dark/light">
+        <figcaption><strong>Dashboard.</strong> Excitel ISP badge, ping pills, live throughput sparkline, and traffic charts.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/android-map.png" data-light="docs/android-map-light.png" src="docs/android-map.png" alt="Android app 3D world map">
+        <figcaption><strong>Data Map.</strong> Interactive 3D dotted globe showing country splits and quick turn chips.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/android-devices.png" data-light="docs/android-devices-light.png" src="docs/android-devices.png" alt="Android app Devices tab">
+        <figcaption><strong>Devices.</strong> Filter by online/offline or band, inspect apps, capture packets, or pause internet.</figcaption>
+      </figure>
+
+      <figure>
+        <img class="themed-img" loading="lazy" data-dark="docs/android-settings.png" data-light="docs/android-settings-light.png" src="docs/android-settings.png" alt="Android app AdGuard Home controls">
+        <figcaption><strong>AdGuard &amp; Updates.</strong> Toggle protection rules, set DoH presets, and auto-upgrade inside the app.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Lookout JIDU vs. Stock LuCI</h2>
+    <p class="sub">
+      Keep both side by side — Lookout reads directly from kernel counters, <code>iw</code>, <code>conntrack</code>, and AdGuard Home without touching LuCI on port 80.
+    </p>
+
+    <div class="cmp-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th>Capability</th>
+            <th>Lookout JIDU (:8080)</th>
+            <th>Stock LuCI (:80)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>At-a-glance home view</td>
+            <td class="yes">Live throughput sparkline, ISP latency chips, top devices &amp; 30-day history</td>
+            <td>Static interface &amp; system tables</td>
+          </tr>
+          <tr>
+            <td>Where Your Data Goes map</td>
+            <td class="yes">Built-in 3D globe, ASN &amp; CDN attribution, and live server probes</td>
+            <td>Not available</td>
+          </tr>
+          <tr>
+            <td>AdGuard Home controls</td>
+            <td class="yes">Safe YAML toggles, DoH presets, blocked counters &amp; top blocked domains</td>
+            <td>Separate AdGuard Home admin (:3000)</td>
+          </tr>
+          <tr>
+            <td>Mobile management</td>
+            <td class="yes">Native Android app (~1.5 MB) with live charts &amp; in-app APK upgrades</td>
+            <td>Desktop browser tables</td>
+          </tr>
+          <tr>
+            <td>OpenWrt compatibility</td>
+            <td class="yes" colspan="2">Runs standalone via Lua + nixio alongside LuCI, NetGrip (:8090), and AdGuard Home (:3000) with one-command uninstall</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top: 0;">
+  <div class="wrap">
+    <div class="callout">
+      <strong>Built for Jidu / JioRouter AX6000 (Model 6411):</strong> Ported from <a href="https://github.com/TheRohit/lookout" target="_blank" rel="noopener">TheRohit/lookout</a> with dynamic <code>iw dev</code> discovery, native <code>fw4</code> <code>nftables</code> blocking, and standalone <code>nixio</code> HTTPd for OpenWrt Snapshot. Hardware reports and feedback are welcome on <a href="https://github.com/vinaykrofficial/lookout-jidu-ax6000/issues" target="_blank" rel="noopener">GitHub Issues</a>.
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-inner">
+    <div class="foot-left">
+      <span class="brand-mark" style="width:32px;height:32px;border-radius:9px" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+      </span>
+      <span>Lookout JIDU by <a href="https://github.com/vinaykrofficial" target="_blank" rel="noopener">VinayKR</a> &middot; Ported from <a href="https://github.com/TheRohit/lookout" target="_blank" rel="noopener">TheRohit/lookout</a> &middot; OpenWrt AX6000</span>
+    </div>
+    <div class="foot-links">
+      <a href="demo/">Live Demo</a>
+      <a href="https://github.com/vinaykrofficial/lookout-jidu-ax6000" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest" target="_blank" rel="noopener">Android APK</a>
+      <a href="https://github.com/vinaykrofficial/lookout-jidu-ax6000/issues" target="_blank" rel="noopener">Issues</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var root = document.documentElement;
+  var btn = document.getElementById('themeBtn');
+  var icon = document.getElementById('themeIcon');
+  var label = document.getElementById('themeLabel');
+
+  function applyTheme(theme) {
+    root.dataset.theme = theme;
+    var isDark = theme === 'dark';
+    icon.textContent = isDark ? '☀' : '☾';
+    label.textContent = isDark ? 'Light' : 'Dark';
+    var imgs = document.querySelectorAll('img.themed-img');
+    for (var i = 0; i < imgs.length; i++) {
+      var target = imgs[i].getAttribute(isDark ? 'data-dark' : 'data-light');
+      if (target && imgs[i].getAttribute('src') !== target) {
+        imgs[i].setAttribute('src', target);
+      }
+    }
+  }
+
+  applyTheme(root.dataset.theme || 'dark');
+
+  if (btn) {
+    btn.addEventListener('click', function () {
+      var next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('lk_lp_theme', next); } catch (e) {}
+      applyTheme(next);
+    });
+  }
+
+  var copyBtns = document.querySelectorAll('.copy-btn[data-copy]');
+  for (var j = 0; j < copyBtns.length; j++) {
+    copyBtns[j].addEventListener('click', function () {
+      var b = this;
+      var pre = document.getElementById(b.getAttribute('data-copy'));
+      if (!pre || !navigator.clipboard) return;
+      navigator.clipboard.writeText(pre.textContent).then(function () {
+        var orig = b.textContent;
+        b.textContent = 'Copied!';
+        setTimeout(function () { b.textContent = orig; }, 1400);
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

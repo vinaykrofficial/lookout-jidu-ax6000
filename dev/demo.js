@@ -559,7 +559,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     const badge = document.createElement('div');
     badge.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:9999;display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:999px;background:rgba(17,22,32,.9);color:#e8eef8;border:1px solid rgba(59,142,255,.4);font:500 12px/1.2 Inter,system-ui,sans-serif;backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.28)';
-    badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#38c46a;display:inline-block"></span><span>Live Demo (Simulated Router)</span><a href="https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest" target="_blank" rel="noopener" style="color:#5aa2ff;text-decoration:none;font-weight:600">APK ↗</a><button aria-label="Dismiss" style="background:none;border:none;color:#9aa3b2;cursor:pointer;font-size:14px;padding:0 2px">×</button>';
+    badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#38c46a;display:inline-block"></span><span>Live Demo (Simulated Router)</span><a href="../" style="color:#d4d4dc;text-decoration:none;font-weight:600">Overview</a><a href="https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest" target="_blank" rel="noopener" style="color:#5aa2ff;text-decoration:none;font-weight:600">APK ↗</a><button aria-label="Dismiss" style="background:none;border:none;color:#9aa3b2;cursor:pointer;font-size:14px;padding:0 2px">×</button>';
     badge.querySelector('button').onclick = () => badge.remove();
     document.body.appendChild(badge);
   });

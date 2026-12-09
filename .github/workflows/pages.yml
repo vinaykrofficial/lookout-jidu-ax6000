@@ -1,9 +1,11 @@
-name: Deploy Interactive Demo to GitHub Pages
+name: Deploy Launch Page & Live Demo to GitHub Pages
 
 on:
   push:
     branches: [main]
     paths:
+      - 'site/**'
+      - 'docs/**'
       - 'router/www/**'
       - 'dev/demo.js'
       - '.github/workflows/pages.yml'
@@ -28,11 +30,13 @@ jobs:
       - name: Assemble static Pages site
         run: |
           rm -rf _site
-          mkdir -p _site
-          cp -r router/www/* _site/
-          cp dev/demo.js _site/demo.js
+          mkdir -p _site/demo _site/docs
+          cp site/index.html _site/index.html
+          cp docs/*.png _site/docs/
+          cp -r router/www/* _site/demo/
+          cp dev/demo.js _site/demo/demo.js
           touch _site/.nojekyll
-          sed -i 's|<script src="icons.js"></script>|<script src="demo.js"></script>\n<script src="icons.js"></script>|' _site/index.html
+          sed -i 's|<script src="icons.js"></script>|<script src="demo.js"></script>\n<script src="icons.js"></script>|' _site/demo/index.html
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
