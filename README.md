@@ -95,8 +95,19 @@ Router hardware & resource usage, AdGuard Home service controls, protection togg
 | --- | --- |
 | ![Where your data goes (Dark)](docs/map.png) | ![Where your data goes (Light)](docs/map-light.png) |
 
-## Quick Install on Jidu AX6000 (SSH)
+## Quick Install on OpenWrt / Jidu AX6000 (SSH)
 
+### Option A: Official Stable OpenWrt `.ipk` (`opkg`)
+Works on all official stable OpenWrt releases (`21.02` / `22.03` / `23.05` / `24.10`, architecture `all`):
+```sh
+ssh root@192.168.1.1   # or 192.168.2.1 on Jidu AX6000
+opkg update
+wget -O /tmp/lookout-jidu.ipk https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest/download/lookout-jidu_1.0.8_all.ipk
+opkg install /tmp/lookout-jidu.ipk
+rm -f /tmp/lookout-jidu.ipk
+```
+
+### Option B: One-Line Script Installer (`apk` / `opkg`)
 1. Connect to your router:
    ```sh
    ssh root@192.168.2.1
@@ -108,9 +119,9 @@ Router hardware & resource usage, AdGuard Home service controls, protection togg
    ```
    *(Or with `uclient-fetch` / `wget`: `wget -qO- https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh`)*
 
-The installer automatically installs any missing OpenWrt dependencies (`lua`, `luci-lib-jsonc`, `luci-lib-nixio`, `iw`, `tcpdump`, `curl`) via `apk` or `opkg`, sets up `/etc/init.d/lookout`, enables `dnsmasq` query logging, starts the service, and prints your URL and access key:
+Both options automatically install missing OpenWrt dependencies (`lua`, `luci-lib-jsonc`, `luci-lib-nixio`, `iw`, `tcpdump`), set up `/etc/init.d/lookout`, enable `dnsmasq` query logging, start the service, and print your URL and access key:
 
-- **URL:** `http://192.168.2.1:8080/`
+- **URL:** `http://192.168.2.1:8080/` *(or your router LAN IP on `:8080`)*
 - **Access key file:** `/etc/lookout/data/key`
 
 ## Manual / Local Build & Deploy
@@ -119,7 +130,7 @@ The installer automatically installs any missing OpenWrt dependencies (`lua`, `l
 # Optional: build geo.bin for the "Where your data goes" map:
 python3 dev/build-geodb.py dbip-country-lite-YYYY-MM.csv.gz ip2asn-v4.tsv.gz ip2asn-v6.tsv.gz router/geo.bin
 
-./build.sh   # produces dist/lookout-jidu-ax6000.tgz
+./build.sh   # produces dist/lookout-jidu-ax6000.tgz and dist/lookout-jidu_<version>_all.ipk
 cat dist/lookout-jidu-ax6000.tgz | ssh root@192.168.2.1 'mkdir -p /usr/share/lookout && tar xzf - -C /usr/share/lookout && /usr/share/lookout/install.sh'
 ```
 

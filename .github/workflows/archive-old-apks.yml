@@ -64,7 +64,7 @@ jobs:
               paths = []
               for r in older:
                   for a in r.get("assets", []):
-                      if a["name"].lower().endswith(".apk"):
+                      if a["name"].lower().endswith((".apk", ".ipk")):
                           subprocess.check_call(
                               ["gh", "release", "download", r["tag_name"], "-R", repo, "-p", a["name"], "-D", tmpdir, "--clobber"]
                           )

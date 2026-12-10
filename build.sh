@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build dist/lookout-jidu-ax6000.tgz, the bundle that unpacks into /usr/share/lookout on the router.
+# Build dist/lookout-jidu-ax6000.tgz and dist/lookout-jidu_<version>_all.ipk for OpenWrt routers.
 set -e
 cd "$(dirname "$0")"
 mkdir -p dist
@@ -9,3 +9,6 @@ for f in geo.bin geohints.txt probe.lua; do
 done
 COPYFILE_DISABLE=1 tar czf dist/lookout-jidu-ax6000.tgz -C router --exclude schema.sql --exclude turso.env.example .
 ls -l dist/lookout-jidu-ax6000.tgz | awk '{print "dist/lookout-jidu-ax6000.tgz", $5, "bytes"}'
+if command -v python3 >/dev/null 2>&1 && [ -f scripts/build-ipk.py ]; then
+  python3 scripts/build-ipk.py "$@"
+fi
