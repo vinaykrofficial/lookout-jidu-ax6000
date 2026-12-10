@@ -515,12 +515,16 @@ function drawWho() {
   put('tDev', top.map(d => { const idle = d.down < IDLE_BPS, lk = likelyApp(d), lb = esc(d._c.label);
     const via = d.band === 'wired' ? `Wired (${esc(d.port || 'LAN')})` : `${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}`;
     return `<button class="tile${idle ? ' idle' : ''}" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (this device)' : ''}<br>↓ ${mbps(d.down)} ↑ ${mbps(d.up)} Mbps${lk ? `<br>${lk[1]} ${esc(lk[0])}, probably` : ''}<br>${via}`)}"><span class="sq dv">${devIcon(d, 22)}${d.me ? '<i class="you">You</i>' : ''}${lk ? appTile(lk[0], 12, 'badge') : ''}</span><span class="v">${idle ? 'idle' : mbps(d.down) + ' Mbps'}</span><span class="nm">${lb}</span></button>`; }).join('') || '<span class="note" style="grid-column:1 / -1">No devices online.</span>');
-  // apps: how many devices have a live connection to each; the decayed lookup count only breaks ties
-  const q = D.dns, look = Object.fromEntries(q.apps || []), agg = {};
-  devs.forEach(d => ((d.using && d.using.apps) || []).forEach(([n, c]) => { if (c > 0) (agg[n] = agg[n] || []).push(d._c.label); }));
-  const na = tilesN($('tApp')), apps = Object.entries(agg).sort((a, b) => b[1].length - a[1].length || (look[b[0]] || 0) - (look[a[0]] || 0) || a[0].localeCompare(b[0])).slice(0, na * 2);
+  // apps: how many devices have a live connection to each; falls back to recent foreground apps if sockets closed
+  const q = D.dns, look = Object.fromEntries(q.apps || []), agg = {}, rec = {};
+  devs.forEach(d => ((d.using && d.using.apps) || []).forEach(([n, c, ts, bg]) => {
+    if (c > 0) (agg[n] = agg[n] || []).push(d._c.label);
+    else if (!bg && ts && (D.ts - ts) <= 300) (rec[n] = rec[n] || []).push(d._c.label);
+  }));
+  const live = Object.keys(agg).length > 0, src = live ? agg : rec;
+  const na = tilesN($('tApp')), apps = Object.entries(src).sort((a, b) => b[1].length - a[1].length || (look[b[0]] || 0) - (look[a[0]] || 0) || a[0].localeCompare(b[0])).slice(0, na * 2);
   $('tApp').style.setProperty('--n', na);
-  put('tAn', apps.length ? 'devices connected to each' : '');
+  put('tAn', apps.length ? (live ? 'devices connected to each' : 'recent foreground apps') : '');
   put('tApp', apps.map(([n, ds]) => `<button class="tile" data-app="${esc(n)}" data-tip="${esc(`<b>${esc(n)}:</b> ${ds.map(esc).join(', ')}`)}">${appTile(n, 24, 'sq')}<span class="v">${plural(ds.length, 'device')}</span><span class="nm">${esc(n)}</span></button>`).join('')
     || `<span class="note" style="grid-column:1 / -1">${q.logging ? 'No device has a named app open right now.' : 'App names come from DNS logging, which is switched off.'}</span>`);
 }

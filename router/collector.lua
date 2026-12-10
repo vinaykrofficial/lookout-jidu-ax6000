@@ -1138,6 +1138,80 @@ local function dns_record_query(dom, ip, is_cached, is_blocked)
   end
 end
 
+-- Decode AdGuard Home's base64 RFC 1035 wire-format Answer and register A / AAAA IPs in dns.ip2dom.
+-- Attached to `dns` table (zero extra chunk locals in Lua 5.1) and uses pure arithmetic (no bit32).
+do
+  local B64 = {}
+  local ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  for i = 1, 64 do B64[ABC:byte(i)] = i - 1 end
+  local function b64dec(s)
+    local out, vals = {}, {}
+    for i = 1, #s do
+      local c = s:byte(i)
+      if c == 61 then
+        vals[#vals + 1] = -1
+      else
+        local v = B64[c]
+        if v then vals[#vals + 1] = v end
+      end
+      if #vals == 4 then
+        local a, b, c2, d = vals[1], vals[2], vals[3], vals[4]
+        if a >= 0 and b >= 0 then
+          out[#out + 1] = string.char(a * 4 + math.floor(b / 16))
+          if c2 >= 0 then
+            out[#out + 1] = string.char((b % 16) * 16 + math.floor(c2 / 4))
+            if d >= 0 then out[#out + 1] = string.char((c2 % 4) * 64 + d) end
+          end
+        end
+        vals = {}
+      end
+    end
+    return table.concat(out)
+  end
+  function dns.ag_put(dom, b64)
+    if type(b64) ~= "string" or b64 == "" then return end
+    local buf = b64dec(b64)
+    local n = #buf
+    if n < 12 then return end
+    local function u16(p) return buf:byte(p) * 256 + buf:byte(p + 1) end
+    local qd, an = u16(5), u16(7)
+    if an == 0 or qd > 32 or an > 64 then return end
+    local function skip_name(p)
+      for _ = 1, 64 do
+        if p > n then return nil end
+        local len = buf:byte(p)
+        if len == 0 then return p + 1 end
+        if len >= 192 then return (p + 1 <= n) and (p + 2) or nil end
+        if len > 63 then return nil end
+        p = p + 1 + len
+      end
+      return nil
+    end
+    local pos = 13
+    for _ = 1, qd do
+      pos = skip_name(pos)
+      if not pos or pos + 3 > n then return end
+      pos = pos + 4
+    end
+    dns.cn = nil
+    for _ = 1, an do
+      pos = skip_name(pos)
+      if not pos or pos + 9 > n then break end
+      local rtype, rdlen = u16(pos), u16(pos + 8)
+      local rdata = pos + 10
+      pos = rdata + rdlen
+      if pos - 1 > n then break end
+      if rtype == 1 and rdlen == 4 then
+        dns.put(dom, string.format("%d.%d.%d.%d", buf:byte(rdata), buf:byte(rdata + 1), buf:byte(rdata + 2), buf:byte(rdata + 3)))
+      elseif rtype == 28 and rdlen == 16 then
+        local g = {}
+        for k = 0, 7 do g[k + 1] = string.format("%04x", u16(rdata + k * 2)) end
+        dns.put(dom, table.concat(g, ":"))
+      end
+    end
+  end
+end
+
 local function dnsread_ag()
   if not (ow.ag and ow.ag.running and ow.ag_qlog) then return false end
   local f = io.open(ow.ag_qlog, "r"); if not f then return false end
@@ -1152,6 +1226,7 @@ local function dnsread_ag()
       local qt = e.QT
       if qt == "A" or qt == "AAAA" or qt == "HTTPS" then
         local blk = type(e.Result) == "table" and e.Result.IsFiltered == true
+        if not blk then dns.ag_put(e.QH, e.Answer or e.OrigAnswer) end
         dns_record_query(e.QH, e.IP, e.Cached == true, blk)
       end
     end
@@ -1209,7 +1284,8 @@ local function dnsseed()
     local f = io.open(ow.ag_qlog, "r")
     if f then
       local sz = f:seek("end")
-      if (P.today.dns or 0) == 0 and sz > 0 then
+      if sz > 0 then
+        local need_count = (P.today.dns or 0) == 0
         local start = math.max(0, sz - 524288)
         f:seek("set", start)
         if start > 0 then f:read("*l") end
@@ -1217,10 +1293,14 @@ local function dnsseed()
         local data = f:read("*a") or ""
         for line in data:gmatch("[^\n]+") do
           local ok, e = pcall(jsonc.parse, line)
-          if ok and type(e) == "table" and e.QH and e.IP and type(e.T) == "string" and e.T:sub(1, 10) == today_s then
-            if e.QT == "A" or e.QT == "AAAA" or e.QT == "HTTPS" then
+          if ok and type(e) == "table" and e.QH and e.IP then
+            local qt = e.QT
+            if qt == "A" or qt == "AAAA" or qt == "HTTPS" then
               local blk = type(e.Result) == "table" and e.Result.IsFiltered == true
-              dns_record_query(e.QH, e.IP, e.Cached == true, blk)
+              if not blk then dns.ag_put(e.QH, e.Answer or e.OrigAnswer) end
+              if need_count and type(e.T) == "string" and e.T:sub(1, 10) == today_s then
+                dns_record_query(e.QH, e.IP, e.Cached == true, blk)
+              end
             end
           end
         end
