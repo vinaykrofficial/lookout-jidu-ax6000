@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.vinaykr.lookout.data.AppUsageAnalyzer
 import io.vinaykr.lookout.data.Formatters
 import io.vinaykr.lookout.data.LookoutState
 import io.vinaykr.lookout.ui.components.DualLineChart
@@ -64,6 +67,12 @@ fun DashboardScreen(
   val semantic = LocalLookoutColors.current
   var rangeIdx by remember { mutableIntStateOf(0) } // 1h, 24h, 7d, 30d
   var seriesIdx by remember { mutableIntStateOf(0) } // Internet, Wi-Fi, Conns
+  val appLeaders = remember(state.devices, state.dns.apps) {
+    AppUsageAnalyzer.summarizeByApp(state.devices, state.dns.apps)
+  }
+  val deviceTopApps = remember(state.devices) {
+    AppUsageAnalyzer.summarizeByDevice(state.devices)
+  }
 
   val histSeries = when (rangeIdx) {
     0 -> state.hist.h1
@@ -495,22 +504,163 @@ fun DashboardScreen(
       }
     }
 
-    // Top Apps across DNS
-    if (state.dns.apps.isNotEmpty()) {
+    // Top Apps & Per-Device Usage Attribution
+    if (appLeaders.isNotEmpty() || deviceTopApps.isNotEmpty()) {
       item {
-        val topApps = state.dns.apps.take(6)
-        val maxApp = max(topApps.maxOfOrNull { it.count } ?: 1, 1).toFloat()
+        var appViewMode by rememberSaveable { mutableIntStateOf(0) } // 0 = By App, 1 = By Device
         LookoutCard {
-          SectionHeader(title = "Top Apps Today", trailing = "DNS queries")
+          SectionHeader(
+            title = "Top Apps",
+            trailing = if (appViewMode == 0) "${appLeaders.size} tracked" else "${deviceTopApps.size} active",
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          SegmentedPills(
+            options = listOf("By App", "By Device"),
+            selectedIndex = appViewMode,
+            onSelect = { appViewMode = it },
+            modifier = Modifier.fillMaxWidth(),
+          )
           Spacer(modifier = Modifier.height(10.dp))
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            topApps.forEach { app ->
-              HorizontalFractionBar(
-                label = app.name,
-                valueText = "${app.count}",
-                fraction = app.count / maxApp,
-                color = semantic.accent,
-              )
+
+          if (appViewMode == 0) {
+            val shownApps = appLeaders.take(8)
+            val maxApp = max(shownApps.maxOfOrNull { it.totalQueries } ?: 1, 1).toFloat()
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              shownApps.forEach { app ->
+                val leader = app.topDevice
+                val rowMod = if (leader != null) {
+                  Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onOpenDevice(leader.mac) }
+                    .padding(vertical = 2.dp)
+                } else {
+                  Modifier.fillMaxWidth()
+                }
+                Column(
+                  modifier = rowMod,
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      modifier = Modifier.weight(1f),
+                    ) {
+                      Text(
+                        text = app.appName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      if (app.liveDeviceCount > 0) {
+                        Surface(
+                          shape = RoundedCornerShape(6.dp),
+                          color = semantic.pillSurface,
+                        ) {
+                          Text(
+                            text = if (app.liveDeviceCount == 1) "Live" else "${app.liveDeviceCount} live",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = semantic.good,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                          )
+                        }
+                      }
+                    }
+                    Text(
+                      text = if (app.totalQueries > 0) "${app.totalQueries} DNS" else "${app.openConns} open",
+                      style = MaterialTheme.typography.labelLarge,
+                      color = semantic.mutedText,
+                    )
+                  }
+                  LinearProgressIndicator(
+                    progress = { (app.totalQueries / maxApp).coerceIn(0.03f, 1f) },
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(6.dp)
+                      .clip(RoundedCornerShape(3.dp)),
+                    color = if (app.liveDeviceCount > 0) semantic.good else semantic.accent,
+                    trackColor = semantic.pillSurface,
+                  )
+                  if (leader != null) {
+                    val topTxt = buildString {
+                      append("Most used by ${leader.deviceName}")
+                      if (leader.queries > 0) append(" (${leader.queries})")
+                      else if (leader.openConns > 0) append(" (${leader.openConns} open)")
+                      if (app.otherDevices.isNotEmpty()) {
+                        val extra = app.otherDevices.take(2).joinToString(", ") {
+                          if (it.queries > 0) "${it.deviceName} (${it.queries})" else it.deviceName
+                        }
+                        append(" • also $extra")
+                      }
+                    }
+                    Text(
+                      text = topTxt,
+                      style = MaterialTheme.typography.labelMedium,
+                      color = semantic.mutedText,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+              }
+            }
+          } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              deviceTopApps.take(8).forEach { dev ->
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onOpenDevice(dev.mac) }
+                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    SignalBars(dbm = if (dev.wired) null else dev.sig)
+                    Column {
+                      Text(
+                        text = dev.deviceName,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      val alsoTxt = if (dev.runnerUps.isNotEmpty()) {
+                        " • also " + dev.runnerUps.joinToString(", ") { "${it.name} (${it.count})" }
+                      } else {
+                        ""
+                      }
+                      Text(
+                        text = "Top: ${dev.topApp.name} (${dev.topApp.count})$alsoTxt",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = semantic.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                  if (dev.topApp.name in dev.openNowApps) {
+                    Text(
+                      text = "Live",
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.SemiBold,
+                      color = semantic.good,
+                    )
+                  }
+                }
+              }
             }
           }
         }

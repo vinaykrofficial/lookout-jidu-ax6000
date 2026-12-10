@@ -269,4 +269,75 @@ class LookoutParserAndFormatterTest {
     assertFalse(LookoutJsonParser.isNewerVersion("v1.0.2", "1.0.2"))
     assertFalse(LookoutJsonParser.isNewerVersion("v1.0.1", "1.0.2"))
   }
+
+  @Test
+  fun appUsageAnalyzer_tracksTopDevicePerApp_andTopAppPerDevice() {
+    fun makeDevice(
+      mac: String,
+      host: String,
+      apps: List<NamedCount>,
+      usingApps: List<UsingApp> = emptyList(),
+    ) = DeviceInfo(
+      mac = mac,
+      ip = "192.168.2.10",
+      host = host,
+      name = null,
+      band = "5",
+      wired = false,
+      port = null,
+      channel = 36,
+      ssid = "Mesh",
+      sig = -52,
+      linkTx = null,
+      linkRx = null,
+      inactiveMs = 0L,
+      conn = 1,
+      downBps = 0.0,
+      upBps = 0.0,
+      retry = 0,
+      spark = emptyList(),
+      act = emptyList(),
+      sigh = emptyList(),
+      firstSeen = 0L,
+      blocked = false,
+      blkCount = 0,
+      doms = emptyList(),
+      apps = apps,
+      flows = emptyList(),
+      using = UsingNow(usingApps, 0, emptyList(), 0, null, null),
+      md = null,
+    )
+
+    val phone = makeDevice(
+      mac = "aa:bb:cc:dd:ee:01",
+      host = "Galaxy-S23",
+      apps = listOf(NamedCount("YouTube", 120), NamedCount("Instagram", 80)),
+      usingApps = listOf(UsingApp("YouTube", flag = 3, ts = 1700000000L, bytes = 0L)),
+    )
+    val laptop = makeDevice(
+      mac = "aa:bb:cc:dd:ee:02",
+      host = "MacBook-Pro",
+      apps = listOf(NamedCount("GitHub", 210), NamedCount("YouTube", 45)),
+      usingApps = listOf(UsingApp("GitHub", flag = 5, ts = 1700000000L, bytes = 0L)),
+    )
+
+    val byApp = AppUsageAnalyzer.summarizeByApp(
+      devices = listOf(phone, laptop),
+      globalApps = listOf(NamedCount("GitHub", 210), NamedCount("YouTube", 165), NamedCount("Instagram", 80)),
+    )
+    assertEquals(listOf("GitHub", "YouTube", "Instagram"), byApp.map { it.appName })
+    assertEquals("MacBook-Pro", byApp[0].topDevice?.deviceName)
+    assertEquals(1, byApp[0].liveDeviceCount)
+    assertEquals("Galaxy-S23", byApp[1].topDevice?.deviceName)
+    assertEquals("MacBook-Pro", byApp[1].otherDevices.single().deviceName)
+    assertEquals(0, byApp[2].liveDeviceCount)
+
+    val byDev = AppUsageAnalyzer.summarizeByDevice(listOf(phone, laptop))
+    assertEquals("MacBook-Pro", byDev[0].deviceName)
+    assertEquals("GitHub", byDev[0].topApp.name)
+    assertTrue("GitHub" in byDev[0].openNowApps)
+    assertEquals("Galaxy-S23", byDev[1].deviceName)
+    assertEquals("YouTube", byDev[1].topApp.name)
+    assertEquals("Instagram", byDev[1].runnerUps.single().name)
+  }
 }
