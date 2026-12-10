@@ -1,0 +1,118 @@
+name: Archive Older APK Releases
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: archive-old-apks
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: github.event_name != 'release' || github.event.release.tag_name != 'apk-archive'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Move APK assets older than 2 latest releases to apk-archive
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import tempfile
+
+          repo = os.environ["REPO"]
+
+          def gh_json(args):
+              out = subprocess.check_output(["gh"] + args, text=True)
+              return json.loads(out)
+
+          pages = gh_json(["api", "--paginate", "--slurp", f"/repos/{repo}/releases?per_page=100"])
+          rels = [item for page in pages for item in page]
+          active = sorted(
+              [
+                  r for r in rels
+                  if not r.get("draft")
+                  and not r.get("prerelease")
+                  and r.get("tag_name") != "apk-archive"
+              ],
+              key=lambda r: r.get("published_at") or r.get("created_at") or "",
+              reverse=True,
+          )
+
+          print("Keeping APKs on 2 latest releases:", [r["tag_name"] for r in active[:2]])
+          older = active[2:]
+
+          to_move = []
+          for r in older:
+              for a in r.get("assets", []):
+                  if a["name"].lower().endswith(".apk"):
+                      to_move.append((r["tag_name"], a["id"], a["name"], a["size"]))
+
+          if not to_move:
+              print("Nothing to archive.")
+              raise SystemExit(0)
+
+          with tempfile.TemporaryDirectory() as tmpdir:
+              paths = []
+              for tag, aid, name, size in to_move:
+                  subprocess.check_call(
+                      ["gh", "release", "download", tag, "-R", repo, "-p", name, "-D", tmpdir, "--clobber"]
+                  )
+                  p = os.path.join(tmpdir, name)
+                  if os.path.getsize(p) != size:
+                      raise RuntimeError(f"Downloaded size mismatch for {name}")
+                  paths.append(p)
+
+              has_archive = any(r.get("tag_name") == "apk-archive" for r in rels)
+              if has_archive:
+                  subprocess.check_call(["gh", "release", "upload", "apk-archive", "-R", repo, "--clobber"] + paths)
+              else:
+                  subprocess.check_call([
+                      "gh", "release", "create", "apk-archive",
+                      "-R", repo,
+                      "--target", "main",
+                      "--prerelease",
+                      "--latest=false",
+                      "--title", "Archived Android APKs",
+                      "--notes", "Older APK builds moved here automatically.",
+                  ] + paths)
+
+              arch_rel = gh_json(["api", f"/repos/{repo}/releases/tags/apk-archive"])
+              arch_map = {a["name"]: a["size"] for a in arch_rel.get("assets", [])}
+              for _, _, name, size in to_move:
+                  if arch_map.get(name) != size:
+                      raise RuntimeError(f"Upload verification failed on apk-archive for {name}")
+
+              for tag, aid, name, _ in to_move:
+                  subprocess.check_call(["gh", "api", "-X", "DELETE", f"/repos/{repo}/releases/assets/{aid}"])
+                  print(f"Removed {name} from {tag}")
+
+              # Rebuild clean summary notes for apk-archive
+              arch_rel = gh_json(["api", f"/repos/{repo}/releases/tags/apk-archive"])
+              entries = []
+              for a in sorted(arch_rel.get("assets", []), key=lambda x: x["name"], reverse=True):
+                  m = re.search(r"(v?\d+\.\d+\.\d+)", a["name"])
+                  tag = f"v{m.group(1).lstrip('v')}" if m else a["name"]
+                  entries.append(
+                      f"- `{tag}` — `{a['name']}` ([Release Notes](https://github.com/{repo}/releases/tag/{tag}))"
+                  )
+              body = (
+                  "## Archived Android APKs (Lookout JIDU)\n\n"
+                  "Older APK builds (older than the 2 most recent releases) are moved here to keep active releases "
+                  "clean while preserving release notes publicly on their original release pages.\n\n"
+                  "### Archived Builds\n" + "\n".join(entries) + "\n"
+              )
+              notes_path = os.path.join(tmpdir, "notes.md")
+              with open(notes_path, "w", encoding="utf-8") as f:
+                  f.write(body)
+              subprocess.check_call(["gh", "release", "edit", "apk-archive", "-R", repo, "--notes-file", notes_path])
+          PY
