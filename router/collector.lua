@@ -541,7 +541,7 @@ local acc = {}
 -- exact bytes per graph bar (the d/u/w series are rounded Mbps, too coarse to add up)
 P.hb = P.hb or {}
 for _, s in ipairs(SPECS) do P.hb[s.k] = P.hb[s.k] or { r = {}, t = {}, w = {} } end
-for _, s in ipairs(SPECS) do acc[s.k] = { start = math.floor(now() / s.sec) * s.sec, rx = 0, tx = 0, w = 0, c = 0, cn = 0 } end
+for _, s in ipairs(SPECS) do acc[s.k] = { start = math.floor(now() / s.sec) * s.sec, rx = 0, tx = 0, w = 0, c = 0, cn = 0, dt = 0 } end
 -- first run with the 1-month view: build it from the week of hourly bars already saved
 if m1new and #P.w1.d > 0 then
   local w, n = P.w1, #P.w1.d
@@ -1914,13 +1914,32 @@ local function bucket_push(spec, a)
     minute = { dev = {}, cpu = 0, mem = 0, n = 0, clients = 0 }
   end
   local h = P[spec.k]
-  local secs = spec.sec
+  local secs = (a.dt and a.dt >= 1) and math.min(spec.sec, a.dt) or spec.sec
   ring(h.d, r1(a.rx * 8 / secs / 1e6), spec.n)
   ring(h.u, r1(a.tx * 8 / secs / 1e6), spec.n)
   ring(h.w, r1(a.w * 8 / secs / 1e6), spec.n)
   ring(h.c, a.cn > 0 and math.floor(a.c / a.cn) or 0, spec.n)
   local hb = P.hb[spec.k]
   ring(hb.r, math.floor(a.rx), spec.n); ring(hb.t, math.floor(a.tx), spec.n); ring(hb.w, math.floor(a.w), spec.n)
+end
+-- Live in-progress bucket appended cleanly to state.hist so 1h/24h/7d/30d charts track "Now" every 2 s.
+function ow.hist_live(P_in, acc_in, sp, ct_count)
+  local h, a = P_in[sp.k], acc_in[sp.k]
+  if not a or (a.dt or 0) <= 0 then return h end
+  local el = math.min(sp.sec, math.max(1, a.dt))
+  local function slice_plus(arr, extra)
+    local n, start = #arr, math.max(1, #arr - (sp.n - 2))
+    local o = {}
+    for i = start, n do o[#o + 1] = arr[i] end
+    o[#o + 1] = extra
+    return o
+  end
+  return {
+    d = slice_plus(h.d, r1(a.rx * 8 / el / 1e6)),
+    u = slice_plus(h.u, r1(a.tx * 8 / el / 1e6)),
+    w = slice_plus(h.w, r1(a.w * 8 / el / 1e6)),
+    c = slice_plus(h.c, a.cn > 0 and math.floor(a.c / a.cn) or ct_count),
+  }
 end
 -- data moved in each graph range, including the bar still filling; bars from before the
 -- byte counts existed are estimated from their average speed
@@ -2442,8 +2461,9 @@ local function step()
   for _, s in ipairs(SPECS) do
     local a = acc[s.k]
     local b = math.floor(t / s.sec) * s.sec
-    if b ~= a.start then bucket_push(s, a); acc[s.k] = { start = b, rx = 0, tx = 0, w = 0, c = 0, cn = 0 }; a = acc[s.k] end
+    if b ~= a.start then bucket_push(s, a); acc[s.k] = { start = b, rx = 0, tx = 0, w = 0, c = 0, cn = 0, dt = 0 }; a = acc[s.k] end
     a.rx = a.rx + drx; a.tx = a.tx + dtx; a.w = a.w + dwl; a.c = a.c + ct.count; a.cn = a.cn + 1
+    if prev.wan and dt > 0 then a.dt = (a.dt or 0) + dt end
   end
 
   -- conntrack + DNS
@@ -2487,7 +2507,11 @@ local function step()
             down = math.floor(down_bps), up = math.floor(up_bps), today_rx = P.today.rx, today_tx = P.today.tx,
             spark = live.spark, lat = lat },
     radios = rad,
-    hist = { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1, tot = hist_totals(t) },
+    hist = { h1 = ow.hist_live(P, acc, SPECS[1], ct.count),
+             d1 = ow.hist_live(P, acc, SPECS[2], ct.count),
+             w1 = ow.hist_live(P, acc, SPECS[3], ct.count),
+             m1 = ow.hist_live(P, acc, SPECS[4], ct.count),
+             tot = hist_totals(t) },
     devices = devs, offline = offline,
     retry = { ["5"] = retryhist[5], ["2.4"] = retryhist[2.4] },
     dns = { today = P.today.dns, cached = P.today.cached, fwd = P.today.fwd, fail = P.today.fail, apps = apps,
