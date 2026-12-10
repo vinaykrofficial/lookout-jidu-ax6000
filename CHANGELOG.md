@@ -1,0 +1,125 @@
+# Changelog
+
+Release notes for archived versions older than the 2 latest releases. Archived APK installers are available on the [apk-archive](https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/tag/apk-archive) release.
+
+## v1.0.6 (2026-12-08)
+
+## Lookout JIDU v1.0.6 (Router + Web UI + Android App)
+
+### What's New
+- **AdGuard Home Top Blocked Domains (Router & Web UI)**: Fixed `state.adguard.top` serializing as `null` in OpenWrt `luci-lib-jsonc` due to a shared table reference with `adblock.top`, and added a Web Dashboard fallback so the top blocked domains list always renders cleanly.
+- **Dashboard Top Blocked Card (Android)**: Added a **Top blocked today** breakdown right inside the Dashboard's AdGuard Home / Ad Blocker card showing the top 3 blocked domains and hit counts.
+
+### Verification
+- Verified on Android 16 (`API 36` emulator) against live router `192.168.2.1:8080`, unit tests (`4/4` passing), Lua balance check, and `node --check`.
+- Package ID: `io.vinaykr.lookout` (`versionCode 7`, `versionName 1.0.6`, `minSdk 26`, `targetSdk 36`)
+- APK Size: `1,564,316` bytes (`1.49 MB`, R8 minified & resource-shrunk, APK Signature Scheme v2)
+- SHA-256 (`lookout-jidu-v1.0.6.apk`): `28788D115E0274ABE0FAF01E970EAAC676ED0F95D1464B2661FCAAEB13CF942A`
+
+---
+
+## v1.0.5 (2026-12-08)
+
+## Lookout JIDU v1.0.5 (Router + Android App)
+
+### What's New
+- **AdGuard Home Toggle Persistence Fix (Router)**: Fixed all six AdGuard Home toggles (**Master protection**, **DNS filtering**, **Safe browsing**, **Parental control**, **Safe search**, and **Query logging**) plus **Upstream DNS** by cleanly stopping AdGuard Home before editing `adguardhome.yaml`, preventing shutdown config flushes from overwriting changes.
+- **AdGuard Home v0.107+ Schema Parity**: Updated router scripts to read and write modern `filtering:` / `querylog:` YAML sections alongside legacy `dns:` keys, and wait for collector reload before returning success.
+- **Verified Toggle Confirmation (Android)**: The app now polls and verifies the router's actual AdGuard Home state before confirming success, shows an inline progress bar during restarts, and preserves conditional `[/...]` local DNS rules when switching upstream presets.
+
+### Verification
+- Verified end-to-end on live router hardware (`192.168.2.1:8080`) and Android 16 (`API 36` emulator), plus unit tests (`4/4` passing) and YAML schema simulation checks.
+- Package ID: `io.vinaykr.lookout` (`versionCode 6`, `versionName 1.0.5`, `minSdk 26`, `targetSdk 36`)
+- APK Size: `1,564,312` bytes (`1.49 MB`, R8 minified & resource-shrunk, APK Signature Scheme v2)
+- SHA-256 (`lookout-jidu-v1.0.5.apk`): `61550571D423F0346312638D27896FA4D43419D893A0C254D5AEA37FE4577297`
+
+---
+
+## v1.0.4 (2026-12-08)
+
+## Lookout JIDU v1.0.4 (Android App)
+
+### What's New
+- **Focused Build Changelog**: The in-app Release Notes viewer now filters to only the latest build's changelog items (hiding verification/checksum clutter) with structured section headings, bullet dots, and bold highlights.
+- **In-App APK Downloader & Progress Bar**: Tapping **Download APK** now downloads the update directly inside the app with a live progress bar, percentage, and MB transferred counter.
+- **Direct In-App Upgrade & Auto-Relaunch**: Once downloaded, tapping **Upgrade Now** installs the update via Android `PackageInstaller` without leaving the app (handling Unknown App Sources permission seamlessly) and relaunches automatically via `MY_PACKAGE_REPLACED` (with a high-priority tap-to-open heads-up fallback on Android 14–16).
+
+### Verification
+- Verified visually on Android 16 (`API 36` `medium_phone` emulator) across Release Notes formatting, in-app download, `PackageInstaller` dialog, and post-update `MY_PACKAGE_REPLACED` handling.
+- Package ID: `io.vinaykr.lookout` (`versionCode 5`, `versionName 1.0.4`, `minSdk 26`, `targetSdk 36`)
+- APK Size: `1,564,312` bytes (`1.49 MB`, R8 minified & resource-shrunk, APK Signature Scheme v2)
+- SHA-256 (`lookout-jidu-v1.0.4.apk`): `5AAE451ED280FE4EE6E087A139F04AE9E6CE8ED30257B1B2E40E6AF97877FC6C`
+
+---
+
+## v1.0.3 (2026-12-08)
+
+﻿## Lookout JIDU v1.0.3 (Android App)
+
+### What's New
+- **Interactive 3D World Globe (`Network -> Data Map`)**: Added the interactive 3D orthographic dot globe from Lookout's Where Your Data Goes view using the Natural Earth 110m landmass dataset (`WorldMapData`).
+- **360° Touch Spin & Country Pin Inspection**: Drag the globe directly with your finger to spin freely, view great-circle SLERP traffic arcs radiating from Home (`IN`), tap any country badge or "Behind the globe" chip to smoothly rotate to it, and inspect country bytes, percentage share, top services, server owners/CDNs, and live endpoint probes across `Now`, `Today`, `7 days`, and `30 days`.
+
+### Verification
+- Verified visually on an Android emulator (`API 36` `medium_phone`) in both **Dark** and **Light** themes, including touch-drag globe rotation across continents.
+- Package ID: `io.vinaykr.lookout` (`versionCode 4`, `versionName 1.0.3`, `minSdk 26`, `targetSdk 36`)
+- APK Size: `1,531,360` bytes (`1.46 MB`, R8 minified & resource-shrunk, APK Signature Scheme v2)
+- SHA-256 (`lookout-jidu-v1.0.3.apk`): `72047ECD2966C6B40660529EB069FE40AE38DFD6E2EE44DC5102287374870081`
+
+---
+
+## v1.0.2 (2026-12-08)
+
+## Lookout JIDU v1.0.2 (Android App)
+
+### What's New
+- **In-App Update Checker & Release Notes**: Added an **App Updates** card in **Settings** that checks `github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest`, displays update status (`Up to date` vs `vX.Y.Z ready`), APK size, publish date, full formatted **Release Notes**, and one-tap **Download APK** / **GitHub** links.
+- **About & Developer Section**: Added a separate **About & Developer** card featuring `VinayKR (@vinaykrofficial)`, app version details, clickable GitHub repository link, and a `Made with ❤️ by VinayKR` note.
+
+### Verification
+- Verified visually on an Android emulator (`API 36` `medium_phone`) in both Light and Dark themes fetching live GitHub Release notes.
+- Package ID: `io.vinaykr.lookout` (`versionCode 3`, `versionName 1.0.2`, `minSdk 26`, `targetSdk 36`)
+- APK Size: `1,514,976` bytes (`1.44 MB`, R8 minified & resource-shrunk, APK Signature Scheme v2)
+- SHA-256 (`lookout-jidu-v1.0.2.apk`): `4417151D608037BA9F03024CF915ECBA110F18AAA36DC11E45AD615AEF8E800A`
+
+---
+
+## v1.0.1 (2026-12-08)
+
+## Lookout JIDU v1.0.1 (Android App)
+
+### What's Fixed
+- **Dynamic ISP Logos on Dashboard & Topology**: Replaced generic 2-letter text initials in `IspBadge` with the actual crisp provider logos extracted directly from Lookout (`Excitel`, `Airtel`, `Jio`, `ACT Fibernet`, `Tata Play Fiber`, `YOU Broadband`, plus clean globe icon fallback for other ISPs) strictly matched to `wan.isp` / `wan.isp_org`.
+- **Dashboard Throughput Layout Polish**: Added clean flex weighting and spacing between the live throughput / today data line and the mini sparkline so larger numbers never collide with the sparkline.
+
+### Verification
+- Verified visually on an Android emulator (`API 36` `medium_phone`) connected to the live `192.168.2.1:8080` router in both **Light** and **Dark** themes across Dashboard and Network Topology.
+- Package ID: `io.vinaykr.lookout` (`versionCode 2`, `versionName 1.0.1`, `minSdk 26`, `targetSdk 36`)
+- APK Size: `1,498,592` bytes (`1.43 MB`, R8 minified & resource-shrunk, APK Signature Scheme v2)
+- SHA-256 (`lookout-jidu-v1.0.1.apk`): `B1793680A40DE42E5600C0BBE86605DA3BB697BD91334A27D52F367B8A448F24`
+
+---
+
+## v1.0.0 (2026-12-08)
+
+## Lookout JIDU v1.0.0 (Android Companion App)
+
+A lightweight (**1.42 MB**) native Kotlin + Jetpack Compose Material 3 Android app to manage every feature of **Lookout** on your Jidu AX6000 (`192.168.2.1:8080`) directly from your phone.
+
+### Modern Tabs & Features
+- **Dashboard**: Router status hero (`JioRouter AX6000`), uptime, live throughput + sparkline, dynamic ISP badge, Cloudflare/Google/ISP latency pills, interactive traffic charts (`1h` / `24h` / `7d` / `30d` across Internet, Wi-Fi, and open connections), Router Health (`CPU`, `Memory`, `Conntrack`), radios summary, Wi-Fi health checks, Top Devices/Apps, and quick AdGuard Home / Ad Blocker toggle.
+- **Devices**: Search + filter (`Online` / `Offline 24h`, `5 GHz` / `2.4 GHz` / `Wired LAN`), tap any client for `Using now` apps/sites, path trace (including behind-router hops), 24h activity bar chart, Apps / Domains / Flows / Logs tabs, **Rename**, **Pause / Unblock Internet**, and **30s Packet Capture + Download `.pcap`**.
+- **Network**: Segmented tabs for **Topology**, **Wi-Fi Radios & Live Room Coverage Tester** (10-sample median survey & saved room comparison), **Live Connections Feed**, and **Where Data Goes** (countries, CDN/server owners, live probes).
+- **Insights & Logs**: 30-day reliability & daily ping bar charts, outage log, per-day device usage & DNS breakdown, and searchable Router/Device Event log.
+- **Settings & AdGuard Home**: Start/Stop/Restart AdGuard Home, toggle Master Protection, DNS Filtering, Safe Browsing, Parental Control, Safe Search, and Query Logging, switch DoH/Plain DNS presets or set custom upstreams, manage legacy Ad Blocker allowlist domains, unblock devices, view router hardware/footprint stats, toggle System/Dark/Light theme, and enable Privacy IP/MAC redaction.
+
+### Install
+1. Download **`lookout-jidu-v1.0.0.apk`** below and allow installing from unknown sources on Android (Android 8.0+ / API 26+).
+2. Open **Lookout JIDU**, enter your router URL (`http://192.168.2.1:8080` default) and access key (`cat /etc/lookout/key` or `/etc/lookout/data/key` on the router).
+
+### Verification
+- Package ID: `io.vinaykr.lookout` (`versionCode 1`, `versionName 1.0.0`, `minSdk 26`, `targetSdk 36`)
+- APK Size: `1,491,060` bytes (`1.42 MB`, R8 minified & resource-shrunk, APK Signature Scheme v2)
+- SHA-256 (`lookout-jidu-v1.0.0.apk`): `71F6B5D51C89EB97791544030E29B3F82DB163057FA76EA300A8C6B2FC24BE83`
+
+---

@@ -20,7 +20,12 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
     steps:
-      - name: Move APK assets older than 2 latest releases to apk-archive
+      - name: Checkout default branch for CHANGELOG.md updates
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Archive releases older than 2 latest (APKs -> apk-archive, notes -> CHANGELOG.md)
         run: |
           python3 - <<'PY'
           import json
@@ -48,34 +53,31 @@ jobs:
               reverse=True,
           )
 
-          print("Keeping APKs on 2 latest releases:", [r["tag_name"] for r in active[:2]])
+          print("Keeping 2 latest releases:", [r["tag_name"] for r in active[:2]])
           older = active[2:]
-
-          to_move = []
-          for r in older:
-              for a in r.get("assets", []):
-                  if a["name"].lower().endswith(".apk"):
-                      to_move.append((r["tag_name"], a["id"], a["name"], a["size"]))
-
-          if not to_move:
-              print("Nothing to archive.")
+          if not older:
+              print("Nothing older than 2 releases to archive.")
               raise SystemExit(0)
 
           with tempfile.TemporaryDirectory() as tmpdir:
+              to_move = []
               paths = []
-              for tag, aid, name, size in to_move:
-                  subprocess.check_call(
-                      ["gh", "release", "download", tag, "-R", repo, "-p", name, "-D", tmpdir, "--clobber"]
-                  )
-                  p = os.path.join(tmpdir, name)
-                  if os.path.getsize(p) != size:
-                      raise RuntimeError(f"Downloaded size mismatch for {name}")
-                  paths.append(p)
+              for r in older:
+                  for a in r.get("assets", []):
+                      if a["name"].lower().endswith(".apk"):
+                          subprocess.check_call(
+                              ["gh", "release", "download", r["tag_name"], "-R", repo, "-p", a["name"], "-D", tmpdir, "--clobber"]
+                          )
+                          p = os.path.join(tmpdir, a["name"])
+                          if os.path.getsize(p) != a["size"]:
+                              raise RuntimeError(f"Downloaded size mismatch for {a['name']}")
+                          to_move.append((r["tag_name"], a["name"], a["size"]))
+                          paths.append(p)
 
               has_archive = any(r.get("tag_name") == "apk-archive" for r in rels)
-              if has_archive:
+              if has_archive and paths:
                   subprocess.check_call(["gh", "release", "upload", "apk-archive", "-R", repo, "--clobber"] + paths)
-              else:
+              elif not has_archive:
                   subprocess.check_call([
                       "gh", "release", "create", "apk-archive",
                       "-R", repo,
@@ -86,15 +88,47 @@ jobs:
                       "--notes", "Older APK builds moved here automatically.",
                   ] + paths)
 
-              arch_rel = gh_json(["api", f"/repos/{repo}/releases/tags/apk-archive"])
-              arch_map = {a["name"]: a["size"] for a in arch_rel.get("assets", [])}
-              for _, _, name, size in to_move:
-                  if arch_map.get(name) != size:
-                      raise RuntimeError(f"Upload verification failed on apk-archive for {name}")
+              if to_move:
+                  arch_rel = gh_json(["api", f"/repos/{repo}/releases/tags/apk-archive"])
+                  arch_map = {a["name"]: a["size"] for a in arch_rel.get("assets", [])}
+                  for _, name, size in to_move:
+                      if arch_map.get(name) != size:
+                          raise RuntimeError(f"Upload verification failed on apk-archive for {name}")
 
-              for tag, aid, name, _ in to_move:
-                  subprocess.check_call(["gh", "api", "-X", "DELETE", f"/repos/{repo}/releases/assets/{aid}"])
-                  print(f"Removed {name} from {tag}")
+              # Save older release notes to CHANGELOG.md (preserving newest-first under header)
+              cl_path = "CHANGELOG.md"
+              existing = open(cl_path, encoding="utf-8").read() if os.path.exists(cl_path) else ""
+              header = (
+                  "# Changelog\n\n"
+                  f"Release notes for archived versions older than the 2 latest releases. Archived APK installers are available on the [apk-archive](https://github.com/{repo}/releases/tag/apk-archive) release.\n\n"
+              )
+              body_rest = existing.split("\n\n", 2)[-1] if existing.startswith("# Changelog\n\n") else existing
+              added_blocks = []
+              for r in older:
+                  tag = r["tag_name"]
+                  if re.search(rf"(?m)^## {re.escape(tag)}\b", existing):
+                      continue
+                  dt = (r.get("published_at") or "")[:10]
+                  notes = (r.get("body") or "").strip()
+                  blk = f"## {tag} ({dt})\n\n"
+                  if notes:
+                      blk += f"{notes}\n\n"
+                  blk += "---\n\n"
+                  added_blocks.append(blk)
+
+              if added_blocks:
+                  with open(cl_path, "w", encoding="utf-8") as f:
+                      f.write(header + "".join(added_blocks) + body_rest.lstrip())
+                  subprocess.check_call(["git", "config", "user.name", "github-actions[bot]"])
+                  subprocess.check_call(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"])
+                  subprocess.check_call(["git", "add", cl_path])
+                  subprocess.check_call(["git", "commit", "-m", "Archive older release notes into CHANGELOG.md [skip ci]"])
+                  subprocess.check_call(["git", "push", "origin", "HEAD:main"])
+
+              # Delete older GitHub Release entries while preserving their git tags
+              for r in older:
+                  subprocess.check_call(["gh", "release", "delete", r["tag_name"], "-R", repo, "--yes"])
+                  print(f"Removed old release entry {r['tag_name']} (git tag kept)")
 
               # Rebuild clean summary notes for apk-archive
               arch_rel = gh_json(["api", f"/repos/{repo}/releases/tags/apk-archive"])
@@ -102,17 +136,15 @@ jobs:
               for a in sorted(arch_rel.get("assets", []), key=lambda x: x["name"], reverse=True):
                   m = re.search(r"(v?\d+\.\d+\.\d+)", a["name"])
                   tag = f"v{m.group(1).lstrip('v')}" if m else a["name"]
-                  entries.append(
-                      f"- `{tag}` — `{a['name']}` ([Release Notes](https://github.com/{repo}/releases/tag/{tag}))"
-                  )
+                  entries.append(f"- `{tag}` — `{a['name']}`")
               body = (
                   "## Archived Android APKs (Lookout JIDU)\n\n"
-                  "Older APK builds (older than the 2 most recent releases) are moved here to keep active releases "
-                  "clean while preserving release notes publicly on their original release pages.\n\n"
+                  "Older APK builds (older than the 2 latest releases) are archived here to keep the Releases page "
+                  f"short and focused. Full release notes live in [`CHANGELOG.md`](https://github.com/{repo}/blob/main/CHANGELOG.md).\n\n"
                   "### Archived Builds\n" + "\n".join(entries) + "\n"
               )
               notes_path = os.path.join(tmpdir, "notes.md")
               with open(notes_path, "w", encoding="utf-8") as f:
                   f.write(body)
-              subprocess.check_call(["gh", "release", "edit", "apk-archive", "-R", repo, "--notes-file", notes_path])
+              subprocess.check_call(["gh", "release", "edit", "apk-archive", "-R", repo, "--title", "Archived Android APKs", "--notes-file", notes_path])
           PY
