@@ -1138,6 +1138,21 @@ local function dns_record_query(dom, ip, is_cached, is_blocked)
   end
 end
 
+-- Seed per-device DNS/app counters from existing today log on restart without double-counting totals or marking apps live.
+function dns.seed_query(dom, ip)
+  if not ip or not dom or dom == "localhost" then return end
+  if ip:find(":", 1, true) and ow.v6dev then ip = ow.v6dev[full6(ip)] or ip end
+  dom = dom:lower()
+  if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip
+  local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
+  t[dom] = (t[dom] or 0) + 1
+  local app = appof(dom)
+  if app then
+    dns.apps[app] = (dns.apps[app] or 0) + 1
+    t["@" .. app] = (t["@" .. app] or 0) + 1
+  end
+end
+
 -- Decode AdGuard Home's base64 RFC 1035 wire-format Answer and register A / AAAA IPs in dns.ip2dom.
 -- Attached to `dns` table (zero extra chunk locals in Lua 5.1) and uses pure arithmetic (no bit32).
 do
@@ -1298,8 +1313,9 @@ local function dnsseed()
             if qt == "A" or qt == "AAAA" or qt == "HTTPS" then
               local blk = type(e.Result) == "table" and e.Result.IsFiltered == true
               if not blk then dns.ag_put(e.QH, e.Answer or e.OrigAnswer) end
-              if need_count and type(e.T) == "string" and e.T:sub(1, 10) == today_s then
-                dns_record_query(e.QH, e.IP, e.Cached == true, blk)
+              if type(e.T) == "string" and e.T:sub(1, 10) == today_s then
+                if need_count then dns_record_query(e.QH, e.IP, e.Cached == true, blk)
+                else dns.seed_query(e.QH, e.IP) end
               end
             end
           end

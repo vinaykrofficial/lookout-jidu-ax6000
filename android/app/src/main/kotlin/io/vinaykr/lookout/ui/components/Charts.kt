@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -207,6 +208,7 @@ fun HorizontalFractionBar(
   fraction: Float,
   color: Color,
   modifier: Modifier = Modifier,
+  leading: (@Composable () -> Unit)? = null,
 ) {
   val semantic = LocalLookoutColors.current
   Column(modifier = modifier.fillMaxWidth()) {
@@ -215,13 +217,20 @@ fun HorizontalFractionBar(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurface,
+      Row(
         modifier = Modifier.weight(1f),
-        maxLines = 1,
-      )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (leading != null) leading()
+        Text(
+          text = label,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+        )
+      }
+      Spacer(modifier = Modifier.width(8.dp))
       Text(
         text = valueText,
         style = MaterialTheme.typography.labelLarge,

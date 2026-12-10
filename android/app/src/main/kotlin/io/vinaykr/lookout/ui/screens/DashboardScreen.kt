@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import io.vinaykr.lookout.data.AppUsageAnalyzer
 import io.vinaykr.lookout.data.Formatters
 import io.vinaykr.lookout.data.LookoutState
+import io.vinaykr.lookout.ui.components.AppIconBadge
 import io.vinaykr.lookout.ui.components.DualLineChart
 import io.vinaykr.lookout.ui.components.HorizontalFractionBar
 import io.vinaykr.lookout.ui.components.IspBadge
@@ -548,15 +549,17 @@ fun DashboardScreen(
                   ) {
                     Row(
                       verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
                       modifier = Modifier.weight(1f),
                     ) {
+                      AppIconBadge(appName = app.appName, size = 22.dp)
                       Text(
                         text = app.appName,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                       )
                       if (app.liveDeviceCount > 0) {
                         Surface(
@@ -642,13 +645,19 @@ fun DashboardScreen(
                       } else {
                         ""
                       }
-                      Text(
-                        text = "Top: ${dev.topApp.name} (${dev.topApp.count})$alsoTxt",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = semantic.mutedText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                      ) {
+                        AppIconBadge(appName = dev.topApp.name, size = 16.dp)
+                        Text(
+                          text = "Top: ${dev.topApp.name} (${dev.topApp.count})$alsoTxt",
+                          style = MaterialTheme.typography.labelMedium,
+                          color = semantic.mutedText,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
                     }
                   }
                   if (dev.topApp.name in dev.openNowApps) {

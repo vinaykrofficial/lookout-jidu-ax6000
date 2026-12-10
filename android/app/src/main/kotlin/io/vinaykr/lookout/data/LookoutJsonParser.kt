@@ -236,7 +236,7 @@ object LookoutJsonParser {
         using = UsingNow(
           apps = usingApps,
           ips = usingObj.optInt("ips", 0),
-          sites = usingObj.optStringList("sites"),
+          sites = parseSitesList(usingObj.optJSONArray("sites")),
           p2p = usingObj.optInt("p2p", 0),
           cast = usingObj.optStringOrNull("cast"),
           castTo = usingObj.optStringOrNull("castto"),
@@ -660,6 +660,25 @@ object LookoutJsonParser {
         count = pair?.optInt(1, 0) ?: 0,
       )
     }.filter { it.name.isNotBlank() }
+  }
+
+  private fun parseSitesList(arr: JSONArray?): List<NamedCount> {
+    if (arr == null) return emptyList()
+    return buildList {
+      for (i in 0 until arr.length()) {
+        val item = arr.opt(i)
+        when (item) {
+          is JSONArray -> {
+            val host = item.optString(0, "").trim()
+            if (host.isNotBlank()) add(NamedCount(host, item.optInt(1, 0)))
+          }
+          is String -> {
+            val host = item.trim()
+            if (host.isNotBlank()) add(NamedCount(host, 0))
+          }
+        }
+      }
+    }
   }
 
   private fun parseMapCounts(obj: JSONObject?): List<NamedCount> {

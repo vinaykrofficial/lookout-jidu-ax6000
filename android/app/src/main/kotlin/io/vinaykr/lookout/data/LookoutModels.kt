@@ -150,7 +150,7 @@ data class DeviceFlow(val dstIp: String, val proto: String, val dport: Int, val 
 data class UsingNow(
   val apps: List<UsingApp>,
   val ips: Int,
-  val sites: List<String>,
+  val sites: List<NamedCount>,
   val p2p: Int,
   val cast: String?,
   val castTo: String?,

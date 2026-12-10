@@ -4,6 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -31,6 +32,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -51,6 +53,7 @@ import io.vinaykr.lookout.data.DeviceInfo
 import io.vinaykr.lookout.data.EventEntry
 import io.vinaykr.lookout.data.Formatters
 import io.vinaykr.lookout.ui.CaptureState
+import io.vinaykr.lookout.ui.components.AppIconBadge
 import io.vinaykr.lookout.ui.components.BarSeriesChart
 import io.vinaykr.lookout.ui.components.DeviceIconBadge
 import io.vinaykr.lookout.ui.components.HorizontalFractionBar
@@ -309,18 +312,62 @@ fun DeviceDetailSheet(
                 device.using.apps.take(8).forEach { ua ->
                   SuggestionChip(
                     onClick = {},
+                    icon = { AppIconBadge(appName = ua.name, size = 18.dp) },
                     label = { Text(ua.name, style = MaterialTheme.typography.labelLarge) },
                   )
                 }
               }
             }
             if (device.using.sites.isNotEmpty()) {
-              Spacer(modifier = Modifier.height(6.dp))
+              Spacer(modifier = Modifier.height(10.dp))
               Text(
-                text = "Recent sites: ${device.using.sites.take(5).joinToString(", ")}",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Recent sites",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
                 color = semantic.mutedText,
               )
+              Spacer(modifier = Modifier.height(6.dp))
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                device.using.sites.take(8).forEach { site ->
+                  Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = semantic.pillSurface,
+                    border = BorderStroke(1.dp, semantic.cardBorder),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                      Text(
+                        text = site.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      if (site.count > 0) {
+                        Surface(
+                          shape = RoundedCornerShape(5.dp),
+                          color = semantic.accent.copy(alpha = 0.14f),
+                        ) {
+                          Text(
+                            text = "${site.count}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = semantic.accent,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -374,26 +421,59 @@ fun DeviceDetailSheet(
         LookoutCard {
           when (detailTab) {
             0 -> {
-              if (device.apps.isEmpty()) {
-                Text("No app activity recorded yet.", color = semantic.mutedText)
-              } else {
+              if (device.apps.isNotEmpty()) {
                 val mx = max(device.apps.maxOfOrNull { it.count } ?: 1, 1).toFloat()
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                   device.apps.take(15).forEach { a ->
-                    HorizontalFractionBar(a.name, "${a.count}", a.count / mx, semantic.accent)
+                    HorizontalFractionBar(
+                      label = a.name,
+                      valueText = "${a.count} DNS",
+                      fraction = a.count / mx,
+                      color = semantic.accent,
+                      leading = { AppIconBadge(appName = a.name, size = 20.dp) },
+                    )
                   }
                 }
+              } else if (device.using.apps.isNotEmpty()) {
+                val liveApps = device.using.apps.sortedByDescending { maxOf(it.flag, 1) }
+                val mx = max(liveApps.maxOfOrNull { maxOf(it.flag, 1) } ?: 1, 1).toFloat()
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                  Text(
+                    text = "Live active apps (open flows)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = semantic.mutedText,
+                  )
+                  liveApps.take(15).forEach { ua ->
+                    val cnt = maxOf(ua.flag, 1)
+                    HorizontalFractionBar(
+                      label = ua.name,
+                      valueText = if (ua.flag > 0) "${ua.flag} open" else "live",
+                      fraction = cnt / mx,
+                      color = semantic.good,
+                      leading = { AppIconBadge(appName = ua.name, size = 20.dp) },
+                    )
+                  }
+                }
+              } else {
+                Text("No app activity recorded yet.", color = semantic.mutedText)
               }
             }
 
             1 -> {
-              if (device.doms.isEmpty()) {
+              val shownDoms = if (device.doms.isNotEmpty()) device.doms else device.using.sites
+              if (shownDoms.isEmpty()) {
                 Text("No DNS domains recorded for this device.", color = semantic.mutedText)
               } else {
-                val mx = max(device.doms.maxOfOrNull { it.count } ?: 1, 1).toFloat()
+                val mx = max(shownDoms.maxOfOrNull { maxOf(it.count, 1) } ?: 1, 1).toFloat()
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                  device.doms.take(15).forEach { d ->
-                    HorizontalFractionBar(d.name, "${d.count}", d.count / mx, semantic.wifiAccent)
+                  shownDoms.take(15).forEach { d ->
+                    val c = maxOf(d.count, 1)
+                    HorizontalFractionBar(
+                      label = d.name,
+                      valueText = if (d.count > 0) "${d.count}" else "recent",
+                      fraction = c / mx,
+                      color = semantic.wifiAccent,
+                    )
                   }
                 }
               }

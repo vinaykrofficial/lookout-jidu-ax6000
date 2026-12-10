@@ -85,7 +85,7 @@ class LookoutParserAndFormatterTest {
             "doms": [["www.google.com", 14]],
             "apps": [["Google", 17]],
             "flows": [["57.144.151.33", "tcp", 5222, 1024]],
-            "using": {"apps": [["Google", 0, 1796704014, 0]], "ips": 19, "sites": ["google.com"]}
+            "using": {"apps": [["Google", 0, 1796704014, 0]], "ips": 19, "sites": [["dhan.co", 11], ["fluxer.com", 3], "google.com"]}
           },
           {
             "mac": "c8:7f:54:52:4f:99",
@@ -150,6 +150,10 @@ class LookoutParserAndFormatterTest {
     assertFalse(wifiDev.wired)
     assertEquals(1, wifiDev.flows.size)
     assertEquals("Google", wifiDev.using.apps[0].name)
+    assertEquals(3, wifiDev.using.sites.size)
+    assertEquals(NamedCount("dhan.co", 11), wifiDev.using.sites[0])
+    assertEquals(NamedCount("fluxer.com", 3), wifiDev.using.sites[1])
+    assertEquals(NamedCount("google.com", 0), wifiDev.using.sites[2])
 
     val wiredDev = state.devices[1]
     assertEquals("RYZEN-PC", wiredDev.displayName)
