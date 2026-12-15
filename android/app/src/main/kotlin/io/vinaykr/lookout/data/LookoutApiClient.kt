@@ -39,6 +39,9 @@ class LookoutApiClient {
         setRequestProperty("Cookie", "nd_key=${accessKey.trim()}")
       }
       setRequestProperty("Accept", "application/json")
+      if (method == "POST") {
+        setRequestProperty("X-Lookout", "1")
+      }
       if (body != null) {
         doOutput = true
         setRequestProperty("Content-Type", "application/json")

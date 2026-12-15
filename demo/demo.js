@@ -14,19 +14,22 @@ class DemoDate extends RealDate {
 }
 window.Date = DemoDate;
 
+const DEMO_BASE = document.currentScript ? new URL('.', document.currentScript.src).href : location.href;
 let data = null, n = 0;
-const load = () => data || (data = realFetch('demo-data.json', { credentials: 'same-origin' }).then(r => r.json()));
+const load = () => data || (data = realFetch(new URL('demo-data.json', DEMO_BASE).href, { credentials: 'same-origin' }).then(r => r.json()));
 const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 window.fetch = async (input, init) => {
   const u = new URL(typeof input === 'string' ? input : input.url, location.href);
-  if (u.origin !== location.origin || !/^\/(api|lt)\//.test(u.pathname)) return realFetch(input, init);
+  const m = u.origin === location.origin ? u.pathname.match(/^(?:.*?)(\/(?:api|lt)\/.*)$/) : null;
+  if (!m) return realFetch(input, init);
+  const p = m[1];
   const d = await load(), op = u.searchParams.get('op');
   if ((init && init.method || 'GET').toUpperCase() === 'POST') return reply(200, { ok: true });
-  if (u.pathname === '/api/x' && (op || 'state') === 'state') return reply(200, d.s[n++ % d.s.length]);
+  if (p === '/api/x' && (op || 'state') === 'state') return reply(200, d.s[n++ % d.s.length]);
   // the exact address, else the same path and op with other parameters (another day, another from=)
-  const hit = d.a[u.pathname + u.search] || Object.entries(d.a).find(([k]) => {
-    const v = new URL(k, location.origin); return v.pathname === u.pathname && v.searchParams.get('op') === op;
+  const hit = d.a[p + u.search] || Object.entries(d.a).find(([k]) => {
+    const v = new URL(k, location.origin); return v.pathname === p && v.searchParams.get('op') === op;
   })?.[1];
   return hit ? reply(hit[0], hit[1]) : reply(404, { error: 'not in the demo' });
 };
