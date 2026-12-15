@@ -2,6 +2,30 @@
 
 Release notes for archived versions older than the 2 latest releases. Archived APK installers are available on the [apk-archive](https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/tag/apk-archive) release.
 
+## v1.0.9 (2026-12-15)
+
+## Lookout JIDU v1.0.9 (Upstream v1.0.6 + JIDU Router IPK/TGZ + Android APK)
+
+### What's New
+- **Upstream Lookout `v1.0.6` Core Integration**: Upgraded the router daemon (`lookoutd.lua`), modular probes (`router/lib/lookout/**`), schema v2 pipeline, and Web UI (`router/www/`) with new views for Access Points, Device VPN, Performance, Channels/Wi-Fi survey, Remote Access, Cloud Sync, Device Privacy, and `jiorouter_ax6000_jidu6101` hardware support.
+- **Preserved JIDU Customizations**:
+  - **Local AdGuard Home Integration**: Direct `querylog.json` parsing with RFC 1035 base64 `Answer` decoding, restart seed recovery (`_today`), top blocked domains, DoH presets, start/stop/restart service controls, and all 6 interactive protection/filtering switches.
+  - **Indian ISP Icons & CGNAT Auto-Detect**: Preserved all 8 Indian ISP marks (`Excitel`, `JioFiber`, `ACT Fibernet`, `Tata`, `Tata Play Fiber`, `Alliance Broadband`, `Vi`, `YOU Broadband`) and cached external ISP detection fallback.
+  - **Live Traffic Bucket Graph & Compatibility**: Restored active bucket live-point rendering in `history.lua`, standalone `--serve` in `httpd.lua`, and enriched `v1` compatibility (`nd_key`) for existing Android clients alongside schema v2.
+- **Live Interactive Demo Fix (`GitHub Pages /demo/`)**: Fixed subpath URL matching and `demo-data.json` resolution in `demo/demo.js` so every tab and chart loads interactively under `vinaykrofficial.github.io/lookout-jidu-ax6000/demo/`.
+- **Android Companion (`v1.0.9`)**: Added `X-Lookout: 1` POST header support in `LookoutApiClient` and bumped release metadata (`versionCode 10`, `versionName 1.0.9`).
+
+### Verification & Checksums
+- **Verified**: `test-ui.mjs` (`1116` passed), `check-schema.py` (`313` state v2 + `8` channels v1 + `5` perf v1 docs), `contract_test.py` (`189` passed), `gradlew testDebugUnitTest assembleRelease` (`BUILD SUCCESSFUL`), `demo/snapshot.py` + headless browser check of `/lookout-jidu-ax6000/demo/` (`0` console errors, `38/38` requests OK).
+- **Android APK (`lookout-jidu-v1.0.9.apk`):** `1,692,911` bytes (`1.61 MB`, `versionCode 10`, `minSdk 26`, `targetSdk 36`)
+  - SHA-256: `749C113671D6522AB25BA7EE4BA43D17A4CC8C94575EDEA5C806DD3B86305E1F`
+- **OpenWrt IPK (`lookout-jidu_1.0.9_all.ipk`):** `3,177,688` bytes (`3.03 MB`, `Architecture: all`, `Depends: lua, luci-lib-jsonc, luci-lib-nixio, iw, tcpdump`)
+  - SHA-256: `2F4DBFA58C28BA90AA6DD628C1FDFEBB693FA1F40421F603007C487762128870`
+- **Router Bundle (`lookout-jidu-ax6000.tgz`):** `3,388,581` bytes (`3.23 MB`)
+  - SHA-256: `482DD5F42B0E29611042896D702B19F45A99ABF313C51CC6B6CDB7AC05CBF44D`
+
+---
+
 ## v1.0.8 (2026-12-10)
 
 ﻿## Lookout JIDU v1.0.8 (Router IPK + Android APK)
