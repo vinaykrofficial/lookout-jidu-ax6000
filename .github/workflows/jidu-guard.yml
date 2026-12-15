@@ -1,0 +1,25 @@
+name: JIDU Customization Guard
+
+on:
+  push:
+    branches: [main, developement]
+  pull_request:
+    branches: [main, developement]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify JIDU customizations
+        run: node scripts/verify-jidu.mjs
+
+      - name: Run upstream Web UI suite
+        run: node dev/test-ui.mjs
