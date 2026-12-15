@@ -794,8 +794,8 @@ local function step()
       local l3_t = cand_d(wan_cands.l3, prev.cands.l3, "tx")
       local ph_r = cand_d(wan_cands.phys, prev.cands.phys, "rx")
       local ph_t = cand_d(wan_cands.phys, prev.cands.phys, "tx")
-      drx = (hw_r and hw_r > 0 and hw_r) or (l3_r and l3_r > 0 and l3_r) or ph_r or hw_r or l3_r or 0
-      dtx = (hw_t and hw_t > 0 and hw_t) or (l3_t and l3_t > 0 and l3_t) or ph_t or hw_t or l3_t or 0
+      drx = math.max(hw_r or 0, l3_r or 0, ph_r or 0)
+      dtx = math.max(hw_t or 0, l3_t or 0, ph_t or 0)
     end
     dwl = math.max(0, wl - (prev.wl or wl))
     P.today.rx = P.today.rx + drx; P.today.tx = P.today.tx + dtx
