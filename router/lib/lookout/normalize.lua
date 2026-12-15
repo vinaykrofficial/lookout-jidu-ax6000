@@ -364,11 +364,13 @@ function M.build(L, x)
   if ST.state.fallback then router.storage[1].fallback = true end
   router.self.write_budget_bytes = ST.budget_bytes()
 
-  -- WAN
-  local tw = x.topo and x.topo.wan or {}
+  -- WAN: prefer the underlying ISP interface over VPN tunnels when multi-WAN/VPN is active
+  local NU = require "lookout.probes.net_ubus"
+  local tw = NU.isp_wan(x.topo) or (x.topo and x.topo.wan) or {}
+  local wan_if = (not cfg.wan or cfg.wan == "" or (NU.is_vpn_wan({ id = cfg.wan, ifname = cfg.wan }) and tw.ifname)) and (tw.l3_ifname or tw.ifname or cfg.wan) or cfg.wan
   local lat = L.lat or {}
   local wan = {
-    ifname = cfg.wan, l3_ifname = tw.l3_ifname, phys_ifname = tw.phys_ifname, proto = tw.proto or cfg.wan_proto, up = tw.up, since = tw.since,
+    ifname = wan_if, l3_ifname = tw.l3_ifname, phys_ifname = tw.phys_ifname, proto = tw.proto or cfg.wan_proto, up = tw.up, since = tw.since,
     ip4 = tw.ip4, ip6 = tw.ip6, prefix6 = tw.prefix6, peer = L.isp_peer, isp = nz(cfg.isp_name) or L.isp_auto,
     down_bps = floor(x.down_bps), up_bps = floor(x.up_bps), today_rx_bytes = P.today.rx, today_tx_bytes = P.today.tx,
     spark_down_mbps = live.spark, latency_ms = { cloudflare = lat.cf, google = lat.g, isp = lat.isp },

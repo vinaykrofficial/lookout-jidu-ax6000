@@ -113,6 +113,39 @@ function M.classify(i, byname, dev, sta)
   return proto ~= "" and proto or "unknown", vlan
 end
 
+local VPN_PROTOS = { wireguard = true, openvpn = true, l2tp = true, pptp = true, sstp = true }
+local function vpn_name(n)
+  if type(n) ~= "string" then return false end
+  return n:match("^wg%d*$") ~= nil or n:match("^wg_") ~= nil or n:match("^tun%d*$") ~= nil or n:match("^tap%d*$") ~= nil
+    or n:match("^lkvpn%d*$") ~= nil or n:match("^tailscale") ~= nil or n:match("^proton") ~= nil
+end
+
+function M.is_vpn_wan(w)
+  if type(w) ~= "table" then return false end
+  local proto = tostring(w.proto or "")
+  if VPN_PROTOS[proto] then return true end
+  if vpn_name(w.id) or vpn_name(w.ifname) or vpn_name(w.l3_ifname) then return true end
+  if w.kind == "tunnel" and proto ~= "dslite" and proto ~= "464xlat" and proto ~= "6in4" and proto ~= "6rd" and proto ~= "6to4" then
+    return true
+  end
+  return false
+end
+
+-- Preferred physical/ISP WAN from a built topology table: skips VPN tunnels (WireGuard,
+-- OpenVPN, etc.) when an underlying ISP interface exists, falling back to topo.wan otherwise.
+function M.isp_wan(topo)
+  if type(topo) ~= "table" then return nil end
+  if type(topo.wans) == "table" and #topo.wans > 0 then
+    for _, w in ipairs(topo.wans) do
+      if w.up and not M.is_vpn_wan(w) then return w end
+    end
+    for _, w in ipairs(topo.wans) do
+      if not M.is_vpn_wan(w) then return w end
+    end
+  end
+  return topo.wan
+end
+
 -- interfaces holding a default route, best first (metric, then IPv4 before IPv6-only, then name)
 function M.rank(ifs)
   local c = {}

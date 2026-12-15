@@ -1034,7 +1034,7 @@ function load(raw) {
     feeding: raw.feeding && raw.feeding.paired === true ? { paired: true, router: str(raw.feeding.router) && peerHome(raw.feeding.router) ? raw.feeding.router : null, last: num(raw.feeding.last) } : null,
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
-  D.isp = D.wan.isp;
+  D.isp = D.wan.isp || D.wan.isp_org;
   // this box's radios; the access points' (radios[].node) apart, by access point
   D.apRadios = D.radios.filter(x => x.node); D.radios = D.radios.filter(x => !x.node);
   D.nodes.forEach(n => n.ts = D.ts);

@@ -74,7 +74,7 @@ REL_URL="https://github.com/${REPO}/releases/latest/download/lookout-jidu-ax6000
 SRC_URL="https://github.com/${REPO}/archive/refs/heads/${BRANCH}.tar.gz"
 
 bar 5 "Downloading lookout for Jidu AX6000..."
-if url_ok "$REL_URL" && fetch "$REL_URL" "$TMP/pkg.tgz"; then
+if [ "$BRANCH" = "main" ] && url_ok "$REL_URL" && fetch "$REL_URL" "$TMP/pkg.tgz"; then
   bar 30 "Extracting package archive..."
   tar xzf "$TMP/pkg.tgz" -C "$DEST"
 elif fetch "$SRC_URL" "$TMP/src.tgz"; then

@@ -167,6 +167,8 @@ local function isp_auto(wan)
   end
 end
 L.find_isp = isp_auto   -- (for step(), through L: Lua 5.1 allows a function 60 upvalues)
+L.pick_wan = function(tp) return require("lookout.probes.net_ubus").isp_wan(tp) or (type(tp) == "table" and tp.wan) or nil end
+L.is_vpn_wan = function(w) return require("lookout.probes.net_ubus").is_vpn_wan(w) end
 L.jag = require "lookout.jidu_adguard"
 
 
@@ -330,7 +332,7 @@ local function first_hop()
   -- a bridge reaches the internet only when it has a default route (through the router behind it)
   if BRIDGE then L.routed = CONFIG.parse_proc_route(sys.readf("/proc/net/route")) ~= nil end
   if AP then return (tp.uplink and tp.uplink.gateway) or cfg.gateway end
-  local w = tp.wan or {}
+  local w = L.pick_wan(tp) or {}
   local hop = valid_hop(w.peer) or valid_hop(w.gateway)
   if hop then return hop end
   local r = CONFIG.parse_proc_route(sys.readf("/proc/net/route"))
@@ -698,8 +700,28 @@ local function step()
 
   -- WAN + Wi-Fi totals
   local prev = L.prev
-  local wc = WAN and nd[WAN]
-  local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0 }
+  local tp_now = NP.topology and NP:topology() or nil
+  local rw = tp_now and L.pick_wan(tp_now) or nil
+  local cur_wan = WAN
+  if not AP and rw then
+    if (cfg.src.wan == "auto" or L.is_vpn_wan({ id = WAN, ifname = WAN })) and (rw.l3_ifname or rw.ifname) then
+      cur_wan = rw.l3_ifname or rw.ifname
+    end
+    if rw.phys_ifname then L.wan_phys = rw.phys_ifname end
+    local hop = (type(rw.peer) == "string" and rw.peer ~= "" and rw.peer ~= "0.0.0.0" and rw.peer)
+             or (type(rw.gateway) == "string" and rw.gateway ~= "" and rw.gateway ~= "0.0.0.0" and rw.gateway)
+    if hop and hop ~= cfg.lan_ip then L.isp_peer = hop end
+  end
+  local wc = cur_wan and nd[cur_wan]
+  if not wc and not AP and rw then
+    wc = (rw.phys_ifname and nd[rw.phys_ifname]) or (rw.id and nd[rw.id])
+    if wc then cur_wan = (nd[rw.phys_ifname] and rw.phys_ifname) or rw.id end
+  elseif not AP and rw and rw.phys_ifname and rw.phys_ifname ~= cur_wan and nd[rw.phys_ifname]
+         and wc and (wc.rx_bytes or 0) == 0 and (wc.tx_bytes or 0) == 0
+         and ((nd[rw.phys_ifname].rx_bytes or 0) > 0 or (nd[rw.phys_ifname].tx_bytes or 0) > 0) then
+    wc = nd[rw.phys_ifname]; cur_wan = rw.phys_ifname
+  end
+  local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0, src = "dev:" .. tostring(cur_wan or "") }
   -- hardware flow offloading: the WAN port's own counters (the kernel's miss offloaded traffic;
   -- they include the Ethernet and PPPoE headers, a percent or two). A change of source skips one
   -- sample (prev.wan.src)
@@ -855,7 +877,7 @@ local function step()
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
   if live_ then
     do local ok, err = pcall(L.fwd_step, t); if not ok then io.stderr:write("lookout: port forwards: " .. tostring(err) .. "\n") end end
-    if not L.isp_auto and not sys.replay and not ONESHOT and (tickn % 25 == 0) then L.find_isp(smp and smp.wan) end
+    if not sys.replay and not ONESHOT and (not L.isp_auto or tickn % 25 == 0) then L.find_isp(rw or (tp_now and tp_now.wan)) end
     if L.jag and not sys.replay and not ONESHOT and (tickn % 2 == 0 or not L.adguard) then
       local ok, ag = pcall(L.jag.read_live)
       if ok then L.adguard = ag end
@@ -864,8 +886,8 @@ local function step()
     local state = N.build(L, { t = t, interval_s = live_ and TICK or IDLE, up_s = up_s, cpu_pct = cpu_pct, sample = smp,
                                down_bps = down_bps, up_bps = up_bps, devs = devs, offline = offline, apps = apps,
                                retryhist = retryhist, sync_state = sync_state, stations = st,
-                               topo = NP:topology(), dns_status = L.probes.dns:status(), uplink = L.uplink,
-                               hist = (not sys.replay and not ONESHOT) and H.view(t) or nil,
+                               topo = tp_now or NP:topology(), dns_status = L.probes.dns:status(), uplink = L.uplink,
+                               hist = (not sys.replay and not ONESHOT) and H.view(t, ct.count) or nil,
                                ports = ports_eff, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates,
                                feeding = L.feed.doc(), lookouts = lk, nodes = (function() local ok, n = pcall(NODES.list, t, lk); return ok and n or nil end)(), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
     if ONESHOT then
@@ -949,7 +971,7 @@ local function reload()
   -- `lookout geo update` installed a new location database
   if readf(RUN .. "/geo.reload") then
     sys.remove(RUN .. "/geo.reload"); local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end
-    local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w)   -- the new table can name the home country and provider
+    local w = L.pick_wan(NP:topology()); pcall(G.sethome, w); pcall(isp_auto, w)   -- the new table can name the home country and provider
   end
   -- Settings → Cloud sync or `lookout sync` changed the destinations
   if readf(RUN .. "/sync.reload") then sys.remove(RUN .. "/sync.reload"); local ok, err = pcall(Q.reload, L); if not ok then warn("sync: ", err) end end
@@ -992,7 +1014,7 @@ writef(PIDF, tostring(sys.getpid()))
 do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; sys.remove(RUN .. "/ipdom.json") end
 DNS.seed()
 do local ok, err = pcall(RB.check); if not ok then warn("reboot log: ", err) end end
-do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
+do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; local w = L.pick_wan(NP:topology()); pcall(G.sethome, w); pcall(isp_auto, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
 do local ok, err = pcall(GP.hintsinit); if ok then ok, err = pcall(GP.prload) end; if not ok then warn("geohints: ", err) end end
 do local ok, err = pcall(I.boot); if not ok then warn("insights boot: ", err) end end
 do local ok, err = pcall(update_start); if not ok then warn("update: ", err) end end

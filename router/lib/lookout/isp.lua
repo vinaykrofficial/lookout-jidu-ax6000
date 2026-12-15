@@ -116,7 +116,7 @@ local function fetch_json(url)
 end
 
 function M.fetch_auto(wan, run_dir, t)
-  local wan_ip = wan and wan.ip
+  local wan_ip = wan and (wan.ip4 or wan.ip)
   if not isp_cache and run_dir then
     local cached = sys.loadjson(run_dir .. "/isp.json")
     if type(cached) == "table" and cached.name then isp_cache = cached end

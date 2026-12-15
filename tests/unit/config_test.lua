@@ -147,3 +147,17 @@ T.test("features: set_feature writes one option, read_features reads it back (`c
   T.eq((config.set_feature(tmp, "nope", true)), nil, "only known switches")
   os.execute("rm -rf " .. tmp)
 end)
+
+T.test("detect_wan and isp_wan prefer underlying physical WAN over WireGuard tunnels", function()
+  local NU = require("lookout.probes.net_ubus")
+  local json = require("lookout.sys").json
+  local dump = json.parse(assert(T.readf(T.fixture("generic/wan-kinds/wireguard.dump.json"))))
+  local dev, logical = config.detect_wan(dump.interface)
+  T.eq(dev, "wan")
+  T.eq(logical, "wan")
+  local topo = NU.build(dump, {}, {}, {}, nil, 1000)
+  local isp_w = NU.isp_wan(topo)
+  T.eq(isp_w.id, "wan")
+  T.eq(isp_w.ip4, "100.64.0.10")
+  T.eq(topo.wans[1].id, "wg0", "topo.wans keeps full metric order")
+end)

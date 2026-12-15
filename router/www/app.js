@@ -145,7 +145,24 @@ const wanName = () => !D.ap || D.bridge ? 'Internet' : D.uplink && D.uplink.coun
 /* the ISP: wan.isp (config, else the owner of the WAN address); its logo when icons.js has one, else initials */
 const ispName = () => D.isp || 'Your internet provider';
 const ispShort = () => D.isp || 'Provider';
-const ispKey = () => { const n = D.isp, o = D.wan && D.wan.isp_org; if (!n && !o) return null; const w = n && n.split(/\s+/)[0]; return APPS[n] ? n : APPS[w] ? w : (o && APPS[o]) ? o : null; };
+const ispKey = () => {
+  const n = D.isp, o = D.wan && D.wan.isp_org;
+  if (!n && !o) return null;
+  for (const k of [n, o]) if (k && APPS[k]) return k;
+  const w = n && n.split(/\s+/)[0];
+  if (w && APPS[w]) return w;
+  const s = `${n || ''} ${o || ''}`.toLowerCase();
+  if (s.includes('excitel')) return 'Excitel';
+  if (s.includes('jio')) return APPS['JioFiber'] ? 'JioFiber' : 'Jio';
+  if (s.includes('airtel') || s.includes('bharti')) return 'Airtel';
+  if (/\bact\b|atria/.test(s)) return 'ACT';
+  if (s.includes('vodafone') || /\bvi\b/.test(s)) return 'Vodafone Idea';
+  if (s.includes('tata play')) return 'Tata Play Fiber';
+  if (s.includes('tata')) return 'Tata Comm.';
+  if (s.includes('alliance')) return 'Alliance Broadband';
+  if (s.includes('you broadband')) return 'YOU Broadband';
+  return null;
+};
 const ispTile = s => D.isp ? appTile(ispKey() || ispShort(), s, 'mini') : svgI('globe', s + 4);   // no name known: a plain globe, not initials of a placeholder
 const ispGlyph = (s, inSvg) => { const k = ispKey(), a = k && APPS[k];
   if (!D.isp) return svgI('globe', s);
@@ -742,7 +759,7 @@ function drawHero() {
     ['cloudflare', 'Cloudflare', '1.1.1.1', L.cloudflare, appTile('Cloudflare', 11, 'mini')],
     ['google', 'Google', '8.8.8.8', L.google, appTile('Google', 11, 'mini')],
     ap ? ['isp', 'Main router', esc(u.gateway_ip4 || 'the router that connects to the internet'), L.isp, svgI('gw', 15)]
-       : ['isp', esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(11)]
+       : ['isp', esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(13)]
   ];
   const actDns = !ap && !D.bridge ? dnsProvider() : null;
   const actIdx = actDns ? pings.findIndex(p => p[0] === actDns) : -1;
@@ -764,7 +781,7 @@ function drawHero() {
     <div><span class="k">This access point</span><span class="v sen tnum">${esc(u.ip4 || r.lan_ip || '—')}</span></div>`
     : `<div tabindex="0" data-tip="${since}"><span class="k">Data used today</span>${today}</div>
     <div><span class="k">Online</span><span class="v tnum">${plural(D.devices.length, 'device')}${num(c) ? `, ${c >= 1e4 ? (c / 1e3).toFixed(1) + 'k' : c.toLocaleString()} connections` : ''}</span></div>
-    <div><span class="k">${ispTile(11)}${esc(ispName())}</span><span class="v"><a href="https://speed.cloudflare.com/" target="_blank" rel="noopener">Speed test ↗</a></span></div>
+    <div><span class="k">${ispTile(14)}${esc(ispName())}</span><span class="v"><a href="https://speed.cloudflare.com/" target="_blank" rel="noopener">Speed test ↗</a></span></div>
     <div><span class="k">WAN IP</span><span class="v sen tnum">${esc(w.ip4 || '—')}</span></div>
     <div><span class="k">Gateway IP</span><span class="v sen tnum">${esc(r.lan_ip || '—')}</span></div>`);
   put('hFoot', [r.firmware, r.soc].filter(Boolean).map(esc).join(' · '));
@@ -907,12 +924,16 @@ function drawWho() {
       : lk.kind === 'site' ? `<br>Pulling ${mbps(lk.bps)} Mbps from ${esc(lk.name)}${lk.measured ? '' : ', probably'}`
       : `<br>${lk.measured ? 'Peer-to-peer traffic' : 'Probably peer-to-peer traffic'}`;
     return `<button class="tile${idle || nr ? ' idle' : ''}" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (this device)' : ''}<br>${nr ? 'No speed reading for this device' : `↓ ${mbps(d.down_bps)} ↑ ${mbpsOr(d.up_bps)} Mbps`}${lkTip}<br>${esc(linkTxt(d))}`)}"><span class="sq dv">${devIcon(d, 22)}${d.me ? '<i class="you">You</i>' : ''}${lk && lk.kind === 'app' ? appTile(lk.name, 12, 'badge') : ''}</span><span class="v">${nr ? '—' : idle ? 'idle' : mbps(d.down_bps) + ' Mbps'}</span><span class="nm">${lb}</span></button>`; }).join('') || '<span class="note" style="grid-column:1 / -1">No devices online.</span>');
-  // apps: how many devices have a live connection to each; the decayed lookup count only breaks ties
-  const q = D.dns, look = Object.fromEntries(q.apps), agg = {};
-  devs.forEach(d => ((d.using && d.using.apps) || []).forEach(([n, c]) => { if (c > 0) (agg[n] = agg[n] || []).push(d._c.label); }));
-  const na = tilesN($('tApp')), apps = Object.entries(agg).sort((a, b) => b[1].length - a[1].length || (look[b[0]] || 0) - (look[a[0]] || 0) || a[0].localeCompare(b[0])).slice(0, na * 2);
+  // apps: how many devices have a live connection to each; falls back to recent foreground apps if sockets closed
+  const q = D.dns, look = Object.fromEntries(q.apps || []), agg = {}, rec = {};
+  devs.forEach(d => ((d.using && d.using.apps) || []).forEach(([n, c, ts, bg]) => {
+    if (c > 0) (agg[n] = agg[n] || []).push(d._c.label);
+    else if (!bg && ts && (D.ts - ts) <= 300) (rec[n] = rec[n] || []).push(d._c.label);
+  }));
+  const liveApps = Object.keys(agg).length > 0, appSrc = liveApps ? agg : rec;
+  const na = tilesN($('tApp')), apps = Object.entries(appSrc).sort((a, b) => b[1].length - a[1].length || (look[b[0]] || 0) - (look[a[0]] || 0) || a[0].localeCompare(b[0])).slice(0, na * 2);
   $('tApp').style.setProperty('--n', na);
-  put('tAn', apps.length ? 'devices connected to each' : '');
+  put('tAn', apps.length ? (liveApps ? 'devices connected to each' : 'recent foreground apps') : '');
   put('tApp', apps.map(([n, ds]) => `<button class="tile" data-app="${esc(n)}" data-tip="${esc(`<b>${esc(n)}:</b> ${ds.map(esc).join(', ')}`)}">${appTile(n, 24, 'sq')}<span class="v">${plural(ds.length, 'device')}</span><span class="nm">${esc(n)}</span></button>`).join('')
     || `<span class="note" style="grid-column:1 / -1">${!D.has('dns') ? esc(D.why('dns')) : !D.has('flows') ? esc(D.why('flows')) : q.logging ? 'No device has a named app open right now.' : 'App names come from DNS logging, which is switched off.'}</span>`);
 }

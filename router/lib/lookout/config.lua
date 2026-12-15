@@ -158,10 +158,22 @@ local function ubus_ifaces()
   return d and d.interface or nil
 end
 
--- the WAN: the netifd interface holding the best default route (lowest metric, IPv4 before
--- IPv6-only), else `ip route show default`. Returns l3 device, logical name.
+-- the WAN: the netifd interface holding the best non-VPN default route (lowest metric, IPv4 before
+-- IPv6-only), skipping WireGuard/OpenVPN/tunnel overlays when a physical WAN exists, else
+-- ranked fallback or `ip route show default`. Returns l3 device, logical name.
 function M.detect_wan(ifs)
-  local c = require("lookout.probes.net_ubus").rank(ifs)[1]
+  local NU = require("lookout.probes.net_ubus")
+  local byname = {}
+  for _, i in ipairs(ifs or {}) do if i.interface then byname[i.interface] = i end end
+  local ranked = NU.rank(ifs)
+  for _, c in ipairs(ranked) do
+    local i = c.i
+    local kind = NU.classify(i, byname)
+    if not NU.is_vpn_wan({ id = i.interface, ifname = i.l3_device or i.device, l3_ifname = i.l3_device, proto = i.proto, kind = kind }) then
+      return i.l3_device or i.device, i.interface
+    end
+  end
+  local c = ranked[1]
   if c then return c.i.l3_device or c.i.device, c.i.interface end
   local dev = sys.sh("ip route show default"):match("dev (%S+)")
   return dev
