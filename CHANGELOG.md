@@ -2,6 +2,22 @@
 
 Release notes for archived versions older than the 2 latest releases. Archived APK installers are available on the [apk-archive](https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/tag/apk-archive) release.
 
+## v1.0.7 (2026-12-10)
+
+## Lookout JIDU v1.0.7 (Android App)
+
+### What's New
+- **Top Apps Per-Device Attribution**: Added an interactive **Top Apps** section on the Dashboard showing which device used each app the most, live open-connection badges (`Live` / `N live`), and runner-up devices.
+- **By App & By Device Switch**: Toggle between **By App** (ranked apps with leading device breakdown) and **By Device** (each device's `#1` most-used app and runner-ups), with one-tap navigation to device details.
+
+### Verification
+- Verified on Android 16 (`API 36` emulator) against live router `192.168.2.1:8080`, unit tests (`5/5` passing), and APK Signature Scheme v2.
+- Package ID: `io.vinaykr.lookout` (`versionCode 8`, `versionName 1.0.7`, `minSdk 26`, `targetSdk 36`)
+- APK Size: `1,564,316` bytes (`1.49 MB`, R8 minified & resource-shrunk, APK Signature Scheme v2)
+- SHA-256 (`lookout-jidu-v1.0.7.apk`): `295AFA467F978D7FD85867D1FDAB411522D7B9E3DDDD318F9BE06712A1FF2609`
+
+---
+
 ## v1.0.6 (2026-12-08)
 
 ## Lookout JIDU v1.0.6 (Router + Web UI + Android App)
