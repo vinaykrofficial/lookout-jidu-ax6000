@@ -131,7 +131,7 @@ object LookoutJsonParser {
       ifname = wanObj.optString("ifname", "wan"),
       ip = wanObj.optString("ip4", ""),
       peer = wanObj.optString("peer", ""),
-      isp = wanObj.optString("isp", ""),
+      isp = wanObj.optString("isp", "").ifBlank { wanObj.optString("isp_org", "") },
       ispOrg = wanObj.optString("isp_org", ""),
       downBps = wanObj.optDouble("down_bps", 0.0).orZero(),
       upBps = wanObj.optDouble("up_bps", 0.0).orZero(),

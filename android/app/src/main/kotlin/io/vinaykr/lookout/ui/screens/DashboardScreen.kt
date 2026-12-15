@@ -243,9 +243,10 @@ fun DashboardScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          val ispChipLabel = Formatters.ispDisplayName(state.wan.isp, state.wan.ispOrg)
           LatencyChip("Cloudflare", state.wan.latCf)
           LatencyChip("Google", state.wan.latG)
-          LatencyChip("ISP", state.wan.latIsp)
+          LatencyChip(ispChipLabel, state.wan.latIsp)
         }
       }
     }

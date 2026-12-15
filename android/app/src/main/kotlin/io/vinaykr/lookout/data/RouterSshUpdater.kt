@@ -12,12 +12,12 @@ enum class SshCommandPreset(val label: String, val description: String, val comm
   UPDATE_MAIN(
     label = "Update (main)",
     description = "Pull latest stable Lookout JIDU installer from main",
-    command = "curl -fsSL https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh",
+    command = "if command -v curl >/dev/null 2>&1; then curl -fsSL https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh; elif command -v uclient-fetch >/dev/null 2>&1; then uclient-fetch -qO- https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh; else wget -qO- https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/main/install.sh | sh; fi",
   ),
   UPDATE_DEV(
     label = "Update (developement)",
     description = "Pull latest developement branch test build",
-    command = "curl -fsSL https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/developement/install.sh | LOOKOUT_BRANCH=developement sh",
+    command = "if command -v curl >/dev/null 2>&1; then curl -fsSL https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/developement/install.sh | LOOKOUT_BRANCH=developement sh; elif command -v uclient-fetch >/dev/null 2>&1; then uclient-fetch -qO- https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/developement/install.sh | LOOKOUT_BRANCH=developement sh; else wget -qO- https://raw.githubusercontent.com/vinaykrofficial/lookout-jidu-ax6000/developement/install.sh | LOOKOUT_BRANCH=developement sh; fi",
   ),
   CHECK_STATUS(
     label = "Check Status",
