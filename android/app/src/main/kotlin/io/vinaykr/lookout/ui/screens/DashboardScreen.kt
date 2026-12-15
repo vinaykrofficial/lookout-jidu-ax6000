@@ -115,6 +115,41 @@ fun DashboardScreen(
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
+    if (state.health.isNotEmpty()) {
+      item {
+        LookoutCard(onClick = onOpenNetwork) {
+          SectionHeader(
+            title = "Health Warnings",
+            trailing = "${state.health.size} active",
+            trailingColor = semantic.bad,
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            state.health.forEach { w ->
+              val lvlColor = if (w.level.equals("bad", ignoreCase = true) || w.level.equals("crit", ignoreCase = true)) {
+                semantic.bad
+              } else {
+                semantic.warn
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                StatusPill(text = w.level.uppercase(), dotColor = lvlColor)
+                Text(
+                  text = w.text,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Hero status card
     item {
       LookoutCard {
@@ -133,7 +168,11 @@ fun DashboardScreen(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "Up ${Formatters.duration(state.router.uptime)} • ${state.devices.size} online",
+              text = buildString {
+                append("Up ${Formatters.duration(state.router.uptime)} • ${state.devices.size} online")
+                state.router.tempC?.let { append(" • ${it.roundToInt()}°C") }
+                if (state.nodes.isNotEmpty()) append(" • ${state.nodes.size} APs")
+              },
               style = MaterialTheme.typography.bodyMedium,
               color = semantic.mutedText,
             )

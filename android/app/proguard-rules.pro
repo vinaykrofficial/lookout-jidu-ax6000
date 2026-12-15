@@ -1,2 +1,5 @@
 -keepattributes *Annotation*
 -dontwarn java.lang.invoke.StringConcatFactory
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn com.jcraft.jsch.**
+-dontwarn org.ietf.jgss.**

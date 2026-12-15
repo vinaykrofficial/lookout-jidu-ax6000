@@ -23,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -49,9 +51,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.vinaykr.lookout.data.DEVICE_TYPE_OPTIONS
 import io.vinaykr.lookout.data.DeviceInfo
 import io.vinaykr.lookout.data.EventEntry
 import io.vinaykr.lookout.data.Formatters
+import io.vinaykr.lookout.data.VpnConfigConn
 import io.vinaykr.lookout.ui.CaptureState
 import io.vinaykr.lookout.ui.components.AppIconBadge
 import io.vinaykr.lookout.ui.components.BarSeriesChart
@@ -76,9 +80,14 @@ fun DeviceDetailSheet(
   redactIps: Boolean,
   events: List<EventEntry>,
   capture: CaptureState,
+  vpnConns: List<VpnConfigConn>,
   onDismiss: () -> Unit,
-  onRename: (String, String) -> Unit,
+  onRename: (String, String, String?) -> Unit,
   onToggleBlock: (String, Boolean) -> Unit,
+  onTogglePrivacy: (String, Boolean) -> Unit,
+  onEraseHistory: (String) -> Unit,
+  onKickDevice: (String) -> Unit,
+  onAssignVpn: (String, String?) -> Unit,
   onStartCapture: (DeviceInfo) -> Unit,
   onDownloadPcap: suspend (String) -> ByteArray,
 ) {
@@ -89,6 +98,7 @@ fun DeviceDetailSheet(
 
   var detailTab by remember { mutableIntStateOf(0) } // 0 Apps, 1 Domains, 2 Flows, 3 Logs
   var showRenameDialog by remember { mutableStateOf(false) }
+  var showEraseDialog by remember { mutableStateOf(false) }
   var savingPcap by remember { mutableStateOf(false) }
 
   val pcapSaveLauncher = rememberLauncherForActivityResult(
@@ -113,13 +123,14 @@ fun DeviceDetailSheet(
 
   if (showRenameDialog) {
     var draftName by remember(device.mac) { mutableStateOf(device.name ?: device.host.orEmpty()) }
+    var draftType by remember(device.mac) { mutableStateOf(device.deviceType ?: "auto") }
     AlertDialog(
       onDismissRequest = { showRenameDialog = false },
-      title = { Text("Rename device") },
+      title = { Text("Edit device") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Leave blank to reset to router-detected hostname (${device.host ?: device.mac}).",
+            text = "Leave name blank to use router hostname (${device.host ?: device.mac}).",
             style = MaterialTheme.typography.bodyMedium,
             color = semantic.mutedText,
           )
@@ -130,16 +141,55 @@ fun DeviceDetailSheet(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
+          Text("Device icon / type", style = MaterialTheme.typography.labelLarge, color = semantic.mutedText)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            DEVICE_TYPE_OPTIONS.forEach { (id, label) ->
+              FilterChip(
+                selected = draftType == id,
+                onClick = { draftType = id },
+                label = { Text(label) },
+              )
+            }
+          }
         }
       },
       confirmButton = {
         Button(onClick = {
-          onRename(device.mac, draftName)
+          val typeArg = if (draftType == "auto") "" else draftType
+          onRename(device.mac, draftName, typeArg)
           showRenameDialog = false
         }) { Text("Save") }
       },
       dismissButton = {
         TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  if (showEraseDialog) {
+    AlertDialog(
+      onDismissRequest = { showEraseDialog = false },
+      title = { Text("Erase device history?") },
+      text = {
+        Text(
+          "Removes stored daily traffic, apps, and domain history for ${device.displayName} on the router.",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onEraseHistory(device.mac)
+            showEraseDialog = false
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = semantic.bad),
+        ) { Text("Erase") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showEraseDialog = false }) { Text("Cancel") }
       },
     )
   }
@@ -402,6 +452,78 @@ fun DeviceDetailSheet(
           KeyValueRow("Open connections", "${device.conn}")
           KeyValueRow("Blocked queries", "${device.blkCount}")
           KeyValueRow("First seen", Formatters.ago(device.firstSeen))
+        }
+      }
+
+      // Privacy, VPN Routing & Device Controls
+      item {
+        LookoutCard {
+          SectionHeader(title = "Privacy & Controls")
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Private mode", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+              Text(
+                "Suppresses per-device domain and app logging on router",
+                style = MaterialTheme.typography.labelMedium,
+                color = semantic.mutedText,
+              )
+            }
+            Switch(
+              checked = device.isPrivate,
+              onCheckedChange = { onTogglePrivacy(device.mac, it) },
+            )
+          }
+
+          if (vpnConns.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = semantic.cardBorder)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Route via VPN", style = MaterialTheme.typography.labelLarge, color = semantic.mutedText)
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              FilterChip(
+                selected = device.vpnId.isNullOrBlank(),
+                onClick = { if (!device.vpnId.isNullOrBlank()) onAssignVpn(device.mac, null) },
+                label = { Text("Direct") },
+              )
+              vpnConns.forEach { profile ->
+                FilterChip(
+                  selected = device.vpnId == profile.id,
+                  onClick = { if (device.vpnId != profile.id) onAssignVpn(device.mac, profile.id) },
+                  label = { Text(profile.name) },
+                )
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            if (!device.wired) {
+              OutlinedButton(
+                onClick = { onKickDevice(device.mac) },
+                modifier = Modifier.weight(1f),
+              ) {
+                Text("Kick Wi-Fi")
+              }
+            }
+            OutlinedButton(
+              onClick = { showEraseDialog = true },
+              modifier = Modifier.weight(1f),
+            ) {
+              Text("Erase History", color = semantic.bad)
+            }
+          }
         }
       }
 

@@ -19,6 +19,56 @@ data class LookoutState(
   val adguard: AdguardState,
   val days: List<String>,
   val events: List<EventEntry>,
+  val health: List<HealthWarning> = emptyList(),
+  val nodes: List<AccessPointNode> = emptyList(),
+  val roaming: List<RoamingEvent> = emptyList(),
+  val vpn: List<VpnConfigConn> = emptyList(),
+  val vpnSupported: Boolean = false,
+  val syncQueued: Int = 0,
+  val syncLastOk: Long = 0L,
+  val syncErr: String? = null,
+  val dnsUpstream: String? = null,
+  val dnsUpstreamEditable: Boolean = false,
+  val perDeviceDomains: Boolean = true,
+  val isApMode: Boolean = false,
+)
+
+data class HealthWarning(
+  val id: String,
+  val level: String,
+  val since: Long,
+  val text: String,
+  val action: String?,
+)
+
+data class AccessPointNode(
+  val id: String,
+  val name: String,
+  val ip: String?,
+  val mac: String?,
+  val state: String,
+  val latencyMs: Double?,
+  val lastOk: Long,
+  val stations: Int?,
+  val model: String?,
+)
+
+data class RoamingEvent(
+  val ts: Long,
+  val mac: String,
+  val fromNode: String?,
+  val toNode: String?,
+  val signalDbm: Int?,
+)
+
+data class VpnConfigConn(
+  val id: String,
+  val name: String,
+  val kind: String,
+  val server: String?,
+  val up: Boolean,
+  val enabled: Boolean,
+  val devicesCount: Int = 0,
 )
 
 data class RouterInfo(
@@ -41,6 +91,9 @@ data class RouterInfo(
   val ramdisk: StorageSpace,
   val ssh: SshInfo,
   val nd: LookoutFootprint,
+  val tempC: Double? = null,
+  val kernel: String = "",
+  val hostname: String = "",
 )
 
 data class StorageSpace(val usedKb: Long, val totalKb: Long, val freeKb: Long)
@@ -135,6 +188,10 @@ data class DeviceInfo(
   val flows: List<DeviceFlow>,
   val using: UsingNow,
   val md: DeviceMdns?,
+  val deviceType: String? = null,
+  val isPrivate: Boolean = false,
+  val nodeId: String? = null,
+  val vpnId: String? = null,
 ) {
   val displayName: String
     get() = name?.takeIf { it.isNotBlank() }
@@ -374,4 +431,165 @@ val AG_PRESETS = listOf(
   AdguardPreset("adguard_doh", "AdGuard DoH", listOf("https://dns.adguard-dns.com/dns-query")),
   AdguardPreset("cloudflare_plain", "Cloudflare (1.1.1.1)", listOf("1.1.1.1", "1.0.0.1")),
   AdguardPreset("google_plain", "Google (8.8.8.8)", listOf("8.8.8.8", "8.8.4.4")),
+)
+
+data class PerfData(
+  val pending: Boolean = false,
+  val ts: Long = 0L,
+  val cores: Int = 0,
+  val cpuPct: Double = 0.0,
+  val load: List<Double> = emptyList(),
+  val tempC: Double? = null,
+  val mem: PerfMemory? = null,
+  val groups: List<PerfGroup> = emptyList(),
+  val cpuHist: List<Double> = emptyList(),
+)
+
+data class PerfMemory(
+  val total: Long,
+  val avail: Long,
+  val free: Long,
+  val cache: Long,
+  val files: Long,
+  val services: Long,
+  val core: Long,
+)
+
+data class PerfGroup(
+  val id: String,
+  val svc: String?,
+  val cpuPct: Double,
+  val memBytes: Long,
+  val procCount: Int,
+  val top: List<PerfProcess>,
+) {
+  val displayTitle: String
+    get() = when {
+      !svc.isNullOrBlank() -> svc
+      id == "net" -> "Network & NAT"
+      id == "wifi" -> "Wi-Fi Drivers"
+      id == "ads" -> "Ad Blocking"
+      id == "lookout" -> "Lookout Monitor"
+      id == "dns" -> "DNS Resolver"
+      id == "sys" -> "System"
+      else -> id.removePrefix("svc:")
+    }
+}
+
+data class PerfProcess(val pid: Int, val name: String, val cpuPct: Double, val memBytes: Long)
+
+data class ChannelsData(
+  val pending: Boolean = false,
+  val unsupported: Boolean = false,
+  val canChange: Boolean = false,
+  val scannedAt: Long = 0L,
+  val radios: List<ChannelRadio> = emptyList(),
+  val radarEvents: Int = 0,
+)
+
+data class ChannelRadio(
+  val id: String,
+  val band: String,
+  val ssid: String,
+  val channel: Int,
+  val widthMhz: Int,
+  val widthsMhz: List<Int>,
+  val busy: Map<Int, Int>,
+  val nets: List<ChannelNeighbor>,
+)
+
+data class ChannelNeighbor(
+  val bssid: String,
+  val ssid: String,
+  val ch: Int,
+  val widthMhz: Int,
+  val signalDbm: Int?,
+  val gen: Int?,
+)
+
+data class VpnPageData(
+  val ok: Boolean = false,
+  val why: String? = null,
+  val whyText: String? = null,
+  val installed: Boolean = false,
+  val proto: String? = null,
+  val slotsFree: Int = 0,
+  val tunnels: List<VpnTunnelItem> = emptyList(),
+  val tsState: String? = null,
+  val tsExitNodes: List<TsExitNode> = emptyList(),
+)
+
+data class VpnTunnelItem(
+  val dev: String,
+  val iface: String?,
+  val kind: String,
+  val up: Boolean,
+  val ok: Boolean,
+  val why: String?,
+)
+
+data class TsExitNode(
+  val id: String,
+  val name: String,
+  val ip: String?,
+  val online: Boolean,
+  val active: Boolean,
+)
+
+data class RemoteAccessStatus(
+  val firmware: String = "",
+  val pkgManager: String = "",
+  val tsInstalled: Boolean = false,
+  val tsConnected: Boolean = false,
+  val tsUrl: String? = null,
+  val tsHost: String? = null,
+  val cfInstalled: Boolean = false,
+  val cfConnected: Boolean = false,
+  val cfUrl: String? = null,
+)
+
+data class CloudSyncData(
+  val where: String = "",
+  val perDeviceDomains: Boolean = false,
+  val sinks: List<SyncSinkInfo> = emptyList(),
+)
+
+data class SyncSinkInfo(
+  val id: String,
+  val label: String,
+  val type: String,
+  val enabled: Boolean,
+  val level: String?,
+  val hasToken: Boolean,
+  val lastOk: Long = 0L,
+  val err: String? = null,
+)
+
+data class RouterOtaUpdate(
+  val current: String = "",
+  val latest: String = "",
+  val newer: Boolean = false,
+  val status: String = "",
+  val error: String? = null,
+  val canInstall: Boolean = false,
+  val whyCannot: String? = null,
+)
+
+val DEVICE_TYPE_OPTIONS: List<Pair<String, String>> = listOf(
+  "auto" to "Auto-detect",
+  "phone" to "Phone",
+  "laptop" to "Laptop",
+  "pc" to "Desktop",
+  "tablet" to "Tablet",
+  "tv" to "TV",
+  "speaker" to "Speaker",
+  "console" to "Game Console",
+  "iot" to "Smart Home",
+  "light" to "Light",
+  "plug" to "Plug / Switch",
+  "camera" to "Camera",
+  "printer" to "Printer",
+  "gw" to "Router / AP",
+  "server" to "Server",
+  "storage" to "NAS / Storage",
 )

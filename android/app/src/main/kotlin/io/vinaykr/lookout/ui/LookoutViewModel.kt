@@ -8,6 +8,8 @@ import io.vinaykr.lookout.data.AdguardState
 import io.vinaykr.lookout.data.AppReleaseInfo
 import io.vinaykr.lookout.data.AppThemeMode
 import io.vinaykr.lookout.data.AppUpdater
+import io.vinaykr.lookout.data.ChannelsData
+import io.vinaykr.lookout.data.CloudSyncData
 import io.vinaykr.lookout.data.DayUsage
 import io.vinaykr.lookout.data.DeviceInfo
 import io.vinaykr.lookout.data.InsightsData
@@ -15,9 +17,16 @@ import io.vinaykr.lookout.data.LookoutApiClient
 import io.vinaykr.lookout.data.LookoutJsonParser
 import io.vinaykr.lookout.data.LookoutPrefs
 import io.vinaykr.lookout.data.LookoutState
+import io.vinaykr.lookout.data.PerfData
+import io.vinaykr.lookout.data.RemoteAccessStatus
+import io.vinaykr.lookout.data.RouterOtaUpdate
+import io.vinaykr.lookout.data.RouterSshUpdater
+import io.vinaykr.lookout.data.SshCommandPreset
 import io.vinaykr.lookout.data.UnauthorizedException
 import io.vinaykr.lookout.data.UpdateInstallEvent
+import io.vinaykr.lookout.data.VpnPageData
 import io.vinaykr.lookout.data.WifiSurvey
+import java.net.URI
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +73,20 @@ data class AppUpdateUiState(
   val installing: Boolean = false,
 )
 
+data class SshUpdateUiState(
+  val host: String = "",
+  val port: Int = 22,
+  val user: String = "root",
+  val savePassword: Boolean = false,
+  val password: String = "",
+  val branch: String = "main",
+  val running: Boolean = false,
+  val activeLabel: String = "",
+  val logs: List<String> = emptyList(),
+  val lastSuccess: Boolean? = null,
+  val error: String? = null,
+)
+
 data class LookoutUiState(
   val routerUrl: String = LookoutPrefs.DEFAULT_ROUTER_URL,
   val accessKey: String = "",
@@ -78,6 +101,19 @@ data class LookoutUiState(
   val state: LookoutState? = null,
   val insights: InsightsData? = null,
   val insightsLoading: Boolean = false,
+  val perf: PerfData? = null,
+  val perfLoading: Boolean = false,
+  val channels: ChannelsData? = null,
+  val channelsLoading: Boolean = false,
+  val chanBusy: Boolean = false,
+  val vpnData: VpnPageData? = null,
+  val vpnLoading: Boolean = false,
+  val vpnBusy: Boolean = false,
+  val remoteStatus: RemoteAccessStatus? = null,
+  val cloudSync: CloudSyncData? = null,
+  val routerUpdate: RouterOtaUpdate? = null,
+  val routerUpdateChecking: Boolean = false,
+  val sshUpdate: SshUpdateUiState = SshUpdateUiState(),
   val dayUsage: DayUsage? = null,
   val selectedDay: String? = null,
   val dayLoading: Boolean = false,
@@ -93,6 +129,7 @@ data class LookoutUiState(
 class LookoutViewModel(application: Application) : AndroidViewModel(application) {
   private val prefs = LookoutPrefs(application)
   private val api = LookoutApiClient()
+  private val sshUpdater = RouterSshUpdater()
 
   private val _ui = MutableStateFlow(
     LookoutUiState(
@@ -103,6 +140,14 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
       pollSeconds = prefs.pollSeconds,
       needsAuth = prefs.accessKey.isBlank(),
       isConnecting = prefs.accessKey.isNotBlank(),
+      sshUpdate = SshUpdateUiState(
+        host = prefs.sshHost.ifBlank { extractHost(prefs.routerUrl) },
+        port = prefs.sshPort,
+        user = prefs.sshUser,
+        savePassword = prefs.sshSavePassword,
+        password = prefs.sshPassword,
+        branch = prefs.sshBranch,
+      ),
     ),
   )
   val ui: StateFlow<LookoutUiState> = _ui.asStateFlow()
@@ -145,12 +190,16 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
     val cur = _ui.value
     if (tab == MainTab.INSIGHTS) {
       if (cur.insights == null) loadInsights()
+      if (cur.perf == null) loadPerf()
       val day = cur.selectedDay ?: cur.state?.days?.lastOrNull()
       if (day != null && cur.dayUsage?.day != day) loadDay(day)
     } else if (tab == MainTab.NETWORK) {
       if (cur.insights == null) loadInsights()
+      if (cur.channels == null) loadChannels()
+      if (cur.vpnData == null) loadVpn()
       refreshWifiSurvey()
     } else if (tab == MainTab.SETTINGS) {
+      loadSettingsExtras()
       if (cur.appUpdate.info == null && !cur.appUpdate.checking) {
         checkForUpdates(silent = true)
       }
@@ -464,17 +513,289 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  fun renameDevice(mac: String, newName: String) {
+  fun renameDevice(mac: String, newName: String, deviceType: String? = null) {
     val cur = _ui.value
     viewModelScope.launch {
       try {
-        api.renameDevice(cur.routerUrl, cur.accessKey, mac, newName.trim())
+        api.renameDevice(cur.routerUrl, cur.accessKey, mac, newName.trim(), deviceType)
         pollOnce()
-        _ui.update { it.copy(bannerMessage = if (newName.isBlank()) "Cleared custom name" else "Renamed to $newName") }
+        val msg = when {
+          deviceType != null -> "Updated device details"
+          newName.isBlank() -> "Cleared custom name"
+          else -> "Renamed to $newName"
+        }
+        _ui.update { it.copy(bannerMessage = msg) }
       } catch (e: Exception) {
         _ui.update { it.copy(bannerMessage = "Rename failed: ${e.message}") }
       }
     }
+  }
+
+  fun setDevicePrivacy(mac: String, enabled: Boolean) {
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        api.setDevicePrivacy(cur.routerUrl, cur.accessKey, mac, enabled)
+        pollOnce()
+        _ui.update { it.copy(bannerMessage = if (enabled) "Privacy mode enabled for device" else "Privacy mode disabled") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "Privacy update failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun eraseDeviceHistory(mac: String) {
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        api.eraseDeviceHistory(cur.routerUrl, cur.accessKey, mac)
+        pollOnce()
+        _ui.update { it.copy(bannerMessage = "Device history erased") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "Erase failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun kickDevice(mac: String) {
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        api.kickDevice(cur.routerUrl, cur.accessKey, mac)
+        pollOnce()
+        _ui.update { it.copy(bannerMessage = "Device kicked from Wi-Fi") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "Kick failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun loadPerf() {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank() || cur.perfLoading) return
+    _ui.update { it.copy(perfLoading = true) }
+    viewModelScope.launch {
+      runCatching { api.fetchPerf(cur.routerUrl, cur.accessKey) }
+        .onSuccess { p -> _ui.update { it.copy(perf = p, perfLoading = false) } }
+        .onFailure { _ui.update { it.copy(perfLoading = false) } }
+    }
+  }
+
+  fun loadChannels() {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank() || cur.channelsLoading) return
+    _ui.update { it.copy(channelsLoading = true) }
+    viewModelScope.launch {
+      runCatching { api.fetchChannels(cur.routerUrl, cur.accessKey) }
+        .onSuccess { c -> _ui.update { it.copy(channels = c, channelsLoading = false) } }
+        .onFailure { _ui.update { it.copy(channelsLoading = false) } }
+    }
+  }
+
+  fun changeRadioChannel(band: String, ch: Int, width: Int?) {
+    val cur = _ui.value
+    if (cur.chanBusy) return
+    _ui.update { it.copy(chanBusy = true) }
+    viewModelScope.launch {
+      try {
+        api.setRadioChannel(cur.routerUrl, cur.accessKey, band, ch, width)
+        pollOnce()
+        val updated = api.fetchChannels(cur.routerUrl, cur.accessKey)
+        _ui.update { it.copy(channels = updated, chanBusy = false, bannerMessage = "Applied ${band} GHz channel $ch") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(chanBusy = false, bannerMessage = "Channel change failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun loadVpn() {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank() || cur.vpnLoading) return
+    _ui.update { it.copy(vpnLoading = true) }
+    viewModelScope.launch {
+      runCatching { api.fetchVpn(cur.routerUrl, cur.accessKey) }
+        .onSuccess { v -> _ui.update { it.copy(vpnData = v, vpnLoading = false) } }
+        .onFailure { _ui.update { it.copy(vpnLoading = false) } }
+    }
+  }
+
+  fun setDeviceVpn(mac: String, via: String?) {
+    val cur = _ui.value
+    if (cur.vpnBusy) return
+    _ui.update { it.copy(vpnBusy = true) }
+    viewModelScope.launch {
+      try {
+        api.setVpnDevice(cur.routerUrl, cur.accessKey, mac, via)
+        pollOnce()
+        _ui.update {
+          it.copy(
+            vpnBusy = false,
+            bannerMessage = if (via.isNullOrBlank()) "Device uses direct internet" else "Routed device through VPN",
+          )
+        }
+      } catch (e: Exception) {
+        _ui.update { it.copy(vpnBusy = false, bannerMessage = "VPN routing failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun adoptVpnTunnel(dev: String?, exit: String?) {
+    val cur = _ui.value
+    if (cur.vpnBusy) return
+    _ui.update { it.copy(vpnBusy = true) }
+    viewModelScope.launch {
+      try {
+        api.adoptVpnTunnel(cur.routerUrl, cur.accessKey, dev, exit)
+        pollOnce()
+        val updated = api.fetchVpn(cur.routerUrl, cur.accessKey)
+        _ui.update { it.copy(vpnData = updated, vpnBusy = false, bannerMessage = "Tunnel adopted") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(vpnBusy = false, bannerMessage = "Adopt failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun loadSettingsExtras() {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank()) return
+    viewModelScope.launch {
+      runCatching { api.fetchRemoteStatus(cur.routerUrl, cur.accessKey) }
+        .onSuccess { r -> _ui.update { it.copy(remoteStatus = r) } }
+      runCatching { api.fetchCloudSync(cur.routerUrl, cur.accessKey) }
+        .onSuccess { s -> _ui.update { it.copy(cloudSync = s) } }
+      runCatching { api.fetchRouterUpdate(cur.routerUrl, cur.accessKey, checkNow = false) }
+        .onSuccess { u -> _ui.update { it.copy(routerUpdate = u) } }
+    }
+  }
+
+  fun checkRouterUpdates() {
+    val cur = _ui.value
+    if (cur.accessKey.isBlank() || cur.routerUpdateChecking) return
+    _ui.update { it.copy(routerUpdateChecking = true) }
+    viewModelScope.launch {
+      try {
+        val u = api.fetchRouterUpdate(cur.routerUrl, cur.accessKey, checkNow = true)
+        _ui.update { it.copy(routerUpdate = u, routerUpdateChecking = false) }
+      } catch (e: Exception) {
+        _ui.update { it.copy(routerUpdateChecking = false, bannerMessage = "Router update check failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun setDnsProvider(provider: String) {
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        api.setDnsProvider(cur.routerUrl, cur.accessKey, provider)
+        pollOnce()
+        _ui.update { it.copy(bannerMessage = "DNS provider updated") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "DNS change failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun setPerDeviceDomains(enabled: Boolean) {
+    val cur = _ui.value
+    viewModelScope.launch {
+      try {
+        api.setPerDeviceDomains(cur.routerUrl, cur.accessKey, enabled)
+        pollOnce()
+        _ui.update { it.copy(bannerMessage = if (enabled) "Per-device site lists enabled" else "Per-device site lists disabled") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(bannerMessage = "Setting update failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun updateSshConfig(
+    host: String,
+    port: Int,
+    user: String,
+    savePassword: Boolean,
+    password: String,
+    branch: String,
+  ) {
+    prefs.sshHost = host
+    prefs.sshPort = port
+    prefs.sshUser = user
+    prefs.sshSavePassword = savePassword
+    prefs.sshPassword = password
+    prefs.sshBranch = branch
+    _ui.update {
+      it.copy(
+        sshUpdate = it.sshUpdate.copy(
+          host = host.trim().ifBlank { extractHost(it.routerUrl) },
+          port = port.coerceIn(1, 65535),
+          user = user.trim().ifBlank { "root" },
+          savePassword = savePassword,
+          password = password,
+          branch = branch.trim().ifBlank { "main" },
+        ),
+      )
+    }
+  }
+
+  fun runSshAction(preset: SshCommandPreset, passwordOverride: String? = null) {
+    val curSsh = _ui.value.sshUpdate
+    if (curSsh.running) return
+    val state = _ui.value.state
+    val host = curSsh.host.trim().ifBlank { state?.router?.lanIp ?: extractHost(_ui.value.routerUrl) }
+    val port = curSsh.port.coerceIn(1, 65535)
+    val user = curSsh.user.trim().ifBlank { "root" }
+    val password = passwordOverride ?: curSsh.password
+
+    _ui.update {
+      it.copy(
+        sshUpdate = it.sshUpdate.copy(
+          host = host,
+          running = true,
+          activeLabel = preset.label,
+          logs = listOf("$ ${preset.command}"),
+          lastSuccess = null,
+          error = null,
+        ),
+      )
+    }
+
+    viewModelScope.launch {
+      val result = sshUpdater.runCommand(
+        host = host,
+        port = port,
+        username = user,
+        password = password,
+        command = preset.command,
+      ) { line ->
+        _ui.update { st ->
+          val nextLogs = (st.sshUpdate.logs + line).takeLast(160)
+          st.copy(sshUpdate = st.sshUpdate.copy(logs = nextLogs))
+        }
+      }
+      val ok = result.exitCode == 0
+      _ui.update { st ->
+        st.copy(
+          sshUpdate = st.sshUpdate.copy(
+            running = false,
+            lastSuccess = ok,
+            error = result.error,
+          ),
+          bannerMessage = if (ok) {
+            "${preset.label} completed on $host"
+          } else {
+            "SSH ${preset.label} failed: ${result.error ?: "error"}"
+          },
+        )
+      }
+      if (ok && preset != SshCommandPreset.CHECK_STATUS) {
+        delay(2000L)
+        pollOnce()
+        loadSettingsExtras()
+      }
+    }
+  }
+
+  private fun extractHost(url: String): String {
+    return runCatching { URI(url).host }.getOrNull()?.takeIf { !it.isNullOrBlank() } ?: "192.168.2.1"
   }
 
   fun toggleDeviceBlock(mac: String, block: Boolean) {

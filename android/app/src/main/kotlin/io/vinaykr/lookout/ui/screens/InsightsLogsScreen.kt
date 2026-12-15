@@ -17,11 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,12 +39,12 @@ import io.vinaykr.lookout.data.DayUsage
 import io.vinaykr.lookout.data.Formatters
 import io.vinaykr.lookout.data.InsightsData
 import io.vinaykr.lookout.data.LookoutState
+import io.vinaykr.lookout.data.PerfData
 import io.vinaykr.lookout.ui.components.BarSeriesChart
 import io.vinaykr.lookout.ui.components.HorizontalFractionBar
 import io.vinaykr.lookout.ui.components.KeyValueRow
 import io.vinaykr.lookout.ui.components.LookoutCard
 import io.vinaykr.lookout.ui.components.SectionHeader
-import io.vinaykr.lookout.ui.components.SegmentedPills
 import io.vinaykr.lookout.ui.theme.LocalLookoutColors
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -51,25 +54,40 @@ fun InsightsLogsScreen(
   state: LookoutState,
   insights: InsightsData?,
   insightsLoading: Boolean,
+  perf: PerfData?,
+  perfLoading: Boolean,
   dayUsage: DayUsage?,
   selectedDay: String?,
   dayLoading: Boolean,
   onSelectDay: (String) -> Unit,
   onRefreshInsights: () -> Unit,
+  onRefreshPerf: () -> Unit,
   onSelectDevice: (String) -> Unit,
 ) {
   val semantic = LocalLookoutColors.current
-  var subTab by remember { mutableIntStateOf(0) } // 0 Insights, 1 Daily Usage, 2 Events
+  var subTab by remember { mutableIntStateOf(0) } // 0 Insights, 1 Performance, 2 Daily Usage, 3 Events
   var eventFilter by remember { mutableStateOf("all") }
   var eventQuery by remember { mutableStateOf("") }
 
+  LaunchedEffect(subTab) {
+    if (subTab == 1 && perf == null && !perfLoading) onRefreshPerf()
+  }
+
   Column(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-      SegmentedPills(
-        options = listOf("30d Insights", "Daily Usage", "Events"),
-        selectedIndex = subTab,
-        onSelect = { subTab = it },
-      )
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp, vertical = 10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      listOf("30d Insights", "Performance", "Daily Usage", "Events").forEachIndexed { idx, label ->
+        FilterChip(
+          selected = subTab == idx,
+          onClick = { subTab = idx },
+          label = { Text(label) },
+        )
+      }
     }
 
     LazyColumn(
@@ -186,6 +204,147 @@ fun InsightsLogsScreen(
         }
 
         1 -> {
+          // Live Router Performance (CPU, RAM, Service Groups)
+          item {
+            LookoutCard {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Router Performance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                  val tsLabel = perf?.ts?.takeIf { it > 0L }?.let { "Updated ${Formatters.clock(it)}" } ?: "CPU, memory & process groups"
+                  Text(tsLabel, style = MaterialTheme.typography.labelMedium, color = semantic.mutedText)
+                }
+                OutlinedButton(onClick = onRefreshPerf, enabled = !perfLoading) {
+                  Text(if (perfLoading) "Refreshing..." else "Refresh")
+                }
+              }
+            }
+          }
+
+          if (perf == null) {
+            item {
+              LookoutCard {
+                if (perfLoading) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(strokeWidth = 2.dp)
+                    Text("Loading performance metrics...")
+                  }
+                } else {
+                  Text("Performance data not loaded yet.", color = semantic.mutedText)
+                }
+              }
+            }
+          } else if (perf.pending) {
+            item {
+              LookoutCard {
+                Text("Collector is warming up performance samples...", color = semantic.mutedText)
+              }
+            }
+          } else {
+            item {
+              LookoutCard {
+                SectionHeader(
+                  title = "CPU & Temperature",
+                  trailing = "${perf.cpuPct.roundToInt()}% across ${max(perf.cores, 1)} cores",
+                  trailingColor = when {
+                    perf.cpuPct >= 80 -> semantic.bad
+                    perf.cpuPct >= 55 -> semantic.warn
+                    else -> semantic.good
+                  },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  val loadText = if (perf.load.isNotEmpty()) {
+                    perf.load.joinToString(" ") { String.format(java.util.Locale.US, "%.2f", it) }
+                  } else {
+                    state.router.load.ifBlank { "—" }
+                  }
+                  MetricTile("CPU Usage", "${String.format(java.util.Locale.US, "%.1f", perf.cpuPct)}%", "Load $loadText", Modifier.weight(1f))
+                  val tempStr = (perf.tempC ?: state.router.tempC)?.let { "${it.roundToInt()}°C" } ?: "—"
+                  MetricTile("SoC Temp", tempStr, "${max(perf.cores, 1)} CPU core(s)", Modifier.weight(1f))
+                }
+                if (perf.cpuHist.isNotEmpty()) {
+                  Spacer(modifier = Modifier.height(12.dp))
+                  Text("CPU History (1h)", style = MaterialTheme.typography.labelLarge, color = semantic.mutedText)
+                  Spacer(modifier = Modifier.height(6.dp))
+                  BarSeriesChart(
+                    values = perf.cpuHist,
+                    barColor = { pct ->
+                      when {
+                        pct >= 80 -> semantic.bad
+                        pct >= 55 -> semantic.warn
+                        else -> semantic.accent
+                      }
+                    },
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(76.dp),
+                  )
+                }
+              }
+            }
+
+            perf.mem?.let { mem ->
+              val totalF = max(mem.total, 1L).toFloat()
+              item {
+                LookoutCard {
+                  SectionHeader(
+                    title = "Memory Breakdown",
+                    trailing = "${Formatters.bytes(mem.avail)} free of ${Formatters.bytes(mem.total)}",
+                  )
+                  Spacer(modifier = Modifier.height(10.dp))
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalFractionBar("Services", Formatters.bytes(mem.services), mem.services / totalF, semantic.accent)
+                    HorizontalFractionBar("Kernel & Buffers", Formatters.bytes(mem.core), mem.core / totalF, semantic.wifiAccent)
+                    HorizontalFractionBar("RAM Disk (/tmp)", Formatters.bytes(mem.files), mem.files / totalF, semantic.warn)
+                    HorizontalFractionBar("Page Cache", Formatters.bytes(mem.cache), mem.cache / totalF, semantic.good)
+                    HorizontalFractionBar("Free RAM", Formatters.bytes(mem.free), mem.free / totalF, semantic.mutedText)
+                  }
+                }
+              }
+            }
+
+            if (perf.groups.isNotEmpty()) {
+              item {
+                val totalMem = max(perf.mem?.total ?: 1L, 1L).toFloat()
+                LookoutCard {
+                  SectionHeader(title = "Service Groups", trailing = "${perf.groups.size} groups")
+                  Spacer(modifier = Modifier.height(10.dp))
+                  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    perf.groups.sortedByDescending { it.memBytes }.forEach { g ->
+                      Column {
+                        HorizontalFractionBar(
+                          label = "${g.displayTitle} (${g.procCount})",
+                          valueText = "${String.format(java.util.Locale.US, "%.1f", g.cpuPct)}% • ${Formatters.bytes(g.memBytes)}",
+                          fraction = (g.memBytes / totalMem).coerceIn(0f, 1f),
+                          color = if (g.cpuPct >= 25.0) semantic.warn else semantic.accent,
+                        )
+                        if (g.top.isNotEmpty()) {
+                          val procSummary = g.top.take(3).joinToString(" • ") { p ->
+                            "${p.name} (${String.format(java.util.Locale.US, "%.1f", p.cpuPct)}%, ${Formatters.bytes(p.memBytes)})"
+                          }
+                          Text(
+                            text = procSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = semantic.mutedText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                      }
+                      HorizontalDivider(color = semantic.cardBorder)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        2 -> {
           // Date switcher pills
           item {
             Row(

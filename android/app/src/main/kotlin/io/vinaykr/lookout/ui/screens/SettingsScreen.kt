@@ -58,12 +58,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import io.vinaykr.lookout.BuildConfig
 import io.vinaykr.lookout.data.AG_PRESETS
 import io.vinaykr.lookout.data.AppThemeMode
+import io.vinaykr.lookout.data.CloudSyncData
 import io.vinaykr.lookout.data.Formatters
 import io.vinaykr.lookout.data.LookoutState
+import io.vinaykr.lookout.data.RemoteAccessStatus
+import io.vinaykr.lookout.data.RouterOtaUpdate
+import io.vinaykr.lookout.data.SshCommandPreset
 import io.vinaykr.lookout.ui.AppUpdateUiState
+import io.vinaykr.lookout.ui.SshUpdateUiState
 import io.vinaykr.lookout.ui.components.KeyValueRow
 import io.vinaykr.lookout.ui.components.LookoutCard
 import io.vinaykr.lookout.ui.components.SectionHeader
@@ -84,6 +94,11 @@ fun SettingsScreen(
   pollSeconds: Int,
   adBusy: Boolean,
   updateState: AppUpdateUiState,
+  sshState: SshUpdateUiState,
+  remoteStatus: RemoteAccessStatus?,
+  cloudSync: CloudSyncData?,
+  routerUpdate: RouterOtaUpdate?,
+  routerUpdateChecking: Boolean,
   onAdguardService: (String) -> Unit,
   onAdguardToggle: (
     protection: Boolean?,
@@ -103,6 +118,11 @@ fun SettingsScreen(
   onRedactChange: (Boolean) -> Unit,
   onPollSecondsChange: (Int) -> Unit,
   onRouterUrlChange: (String) -> Unit,
+  onSetDnsProvider: (String) -> Unit,
+  onSetPerDeviceDomains: (Boolean) -> Unit,
+  onCheckRouterUpdates: () -> Unit,
+  onUpdateSshConfig: (String, Int, String, Boolean, String, String) -> Unit,
+  onRunSshAction: (SshCommandPreset, String?) -> Unit,
   onCheckUpdates: () -> Unit,
   onDownloadUpdate: () -> Unit,
   onInstallUpdate: () -> Unit,
@@ -216,6 +236,191 @@ fun SettingsScreen(
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
+    // Update OpenWrt Lookout JIDU directly via SSH
+    item {
+      var hostDraft by remember(sshState.host) { mutableStateOf(sshState.host.ifBlank { state.router.lanIp }) }
+      var portDraft by remember(sshState.port) { mutableStateOf(sshState.port.toString()) }
+      var userDraft by remember(sshState.user) { mutableStateOf(sshState.user) }
+      var passDraft by remember(sshState.password) { mutableStateOf(sshState.password) }
+      var showPass by remember { mutableStateOf(false) }
+      var savePassDraft by remember(sshState.savePassword) { mutableStateOf(sshState.savePassword) }
+      var branchDraft by remember(sshState.branch) { mutableStateOf(sshState.branch) }
+
+      LookoutCard {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Router Update via SSH",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = "Update OpenWrt Lookout JIDU directly from phone",
+              style = MaterialTheme.typography.bodyMedium,
+              color = semantic.mutedText,
+            )
+          }
+          val (sshPill, sshPillColor) = when {
+            sshState.running -> "Running…" to semantic.warn
+            sshState.lastSuccess == true -> "Updated" to semantic.good
+            sshState.lastSuccess == false -> "Failed" to semantic.bad
+            else -> "Core ${state.version.ifBlank { "1.0.6" }}" to semantic.accent
+          }
+          StatusPill(text = sshPill, dotColor = sshPillColor)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(
+            value = hostDraft,
+            onValueChange = { hostDraft = it },
+            label = { Text("Router Host / IP") },
+            singleLine = true,
+            enabled = !sshState.running,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1.7f),
+          )
+          OutlinedTextField(
+            value = portDraft,
+            onValueChange = { portDraft = it.filter(Char::isDigit).take(5) },
+            label = { Text("Port") },
+            singleLine = true,
+            enabled = !sshState.running,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(0.8f),
+          )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(
+            value = userDraft,
+            onValueChange = { userDraft = it },
+            label = { Text("SSH User") },
+            singleLine = true,
+            enabled = !sshState.running,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(0.9f),
+          )
+          OutlinedTextField(
+            value = passDraft,
+            onValueChange = { passDraft = it },
+            label = { Text("SSH Password") },
+            singleLine = true,
+            enabled = !sshState.running,
+            visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+              TextButton(onClick = { showPass = !showPass }) {
+                Text(if (showPass) "Hide" else "Show")
+              }
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1.6f),
+          )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        ToggleSettingRow("Remember SSH password on this phone", savePassDraft, !sshState.running) { checked ->
+          savePassDraft = checked
+          onUpdateSshConfig(
+            hostDraft,
+            portDraft.toIntOrNull() ?: 22,
+            userDraft,
+            checked,
+            passDraft,
+            branchDraft,
+          )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text("Branch to install", style = MaterialTheme.typography.labelLarge, color = semantic.mutedText)
+        Spacer(modifier = Modifier.height(6.dp))
+        SegmentedPills(
+          options = listOf("main (Stable)", "developement"),
+          selectedIndex = if (branchDraft == "developement") 1 else 0,
+          onSelect = { idx ->
+            branchDraft = if (idx == 1) "developement" else "main"
+            onUpdateSshConfig(
+              hostDraft,
+              portDraft.toIntOrNull() ?: 22,
+              userDraft,
+              savePassDraft,
+              passDraft,
+              branchDraft,
+            )
+          },
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+        val targetPreset = if (branchDraft == "developement") SshCommandPreset.UPDATE_DEV else SshCommandPreset.UPDATE_MAIN
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Button(
+            onClick = {
+              val p = portDraft.toIntOrNull() ?: 22
+              onUpdateSshConfig(hostDraft, p, userDraft, savePassDraft, passDraft, branchDraft)
+              onRunSshAction(targetPreset, passDraft)
+            },
+            enabled = !sshState.running && hostDraft.isNotBlank(),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1.3f),
+          ) {
+            Text(
+              text = if (sshState.running) "Updating…" else "Update via SSH",
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+            )
+          }
+          OutlinedButton(
+            onClick = {
+              val p = portDraft.toIntOrNull() ?: 22
+              onUpdateSshConfig(hostDraft, p, userDraft, savePassDraft, passDraft, branchDraft)
+              onRunSshAction(SshCommandPreset.CHECK_STATUS, passDraft)
+            },
+            enabled = !sshState.running && hostDraft.isNotBlank(),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            Text("Check Status", maxLines = 1)
+          }
+        }
+
+        if (sshState.running) {
+          Spacer(modifier = Modifier.height(8.dp))
+          LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        if (!sshState.error.isNullOrBlank()) {
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = "SSH error: ${sshState.error}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = semantic.bad,
+          )
+        }
+
+        if (sshState.logs.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = semantic.pillSurface,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = sshState.logs.takeLast(24).joinToString("\n"),
+              style = MaterialTheme.typography.labelMedium,
+              fontFamily = FontFamily.Monospace,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.padding(10.dp),
+            )
+          }
+        }
+      }
+    }
+
     // AdGuard Home or Ad Blocker
     item {
       val ag = state.adguard
@@ -415,8 +620,10 @@ fun SettingsScreen(
         SectionHeader(title = "Router & System", trailing = "v${state.version}")
         Spacer(modifier = Modifier.height(8.dp))
         KeyValueRow("Model", r.model)
+        if (r.hostname.isNotBlank()) KeyValueRow("Hostname", r.hostname)
         KeyValueRow("Firmware", r.fw)
         KeyValueRow("SoC", r.soc)
+        if (r.tempC != null) KeyValueRow("Temperature", "${r.tempC.roundToInt()} °C")
         KeyValueRow("Uptime", Formatters.duration(r.uptime))
         KeyValueRow("SSH Server", if (r.ssh.listening) "Listening (:${r.ssh.port})" else "Closed")
         KeyValueRow("CPU / Load", "${r.cpu}% (load ${r.load})")
@@ -426,6 +633,93 @@ fun SettingsScreen(
         KeyValueRow("DNS Query Logging", if (state.dns.logging) "Active" else "Off", if (state.dns.logging) semantic.good else semantic.warn)
         KeyValueRow("Cloud Log Sync", if (state.syncOn) "Enabled" else "Off")
         KeyValueRow("Lookout Footprint", "${Formatters.kb(r.nd.dataKb)} data • ${Formatters.kb(r.nd.collectorKb + r.nd.httpdKb)} RAM")
+        Spacer(modifier = Modifier.height(6.dp))
+        HorizontalDivider(color = semantic.cardBorder)
+        Spacer(modifier = Modifier.height(4.dp))
+        ToggleSettingRow("Record per-device visited domains", state.perDeviceDomains, state.dns.logging) {
+          onSetPerDeviceDomains(it)
+        }
+        if (state.dnsUpstreamEditable && !state.adguard.installed) {
+          Spacer(modifier = Modifier.height(6.dp))
+          Text("Router DNS Provider", style = MaterialTheme.typography.labelLarge, color = semantic.mutedText)
+          Spacer(modifier = Modifier.height(4.dp))
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("cloudflare" to "Cloudflare", "google" to "Google", "isp" to "ISP Auto").forEach { (id, label) ->
+              FilterChip(
+                selected = state.dnsUpstream == id,
+                onClick = { onSetDnsProvider(id) },
+                label = { Text(label) },
+              )
+            }
+          }
+        }
+        if (routerUpdate != null) {
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = if (routerUpdate.newer) "Router core v${routerUpdate.latest} available" else "Router core v${routerUpdate.current.ifBlank { state.version }}",
+              style = MaterialTheme.typography.labelLarge,
+              color = if (routerUpdate.newer) semantic.accent else semantic.mutedText,
+            )
+            TextButton(onClick = onCheckRouterUpdates, enabled = !routerUpdateChecking) {
+              Text(if (routerUpdateChecking) "Checking…" else "Check Core")
+            }
+          }
+        }
+      }
+    }
+
+    // Remote Access & Cloud Sync (v1.0.6)
+    if (remoteStatus != null || cloudSync != null || state.syncOn) {
+      item {
+        LookoutCard {
+          SectionHeader(
+            title = "Remote Access & Cloud Sync",
+            trailing = if (state.syncOn) "${state.syncQueued} queued" else "Local only",
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          if (remoteStatus != null) {
+            KeyValueRow(
+              label = "Tailscale",
+              value = when {
+                remoteStatus.tsConnected -> "Connected${remoteStatus.tsHost?.let { " ($it)" } ?: ""}"
+                remoteStatus.tsInstalled -> "Installed (disconnected)"
+                else -> "Not installed"
+              },
+              valueColor = if (remoteStatus.tsConnected) semantic.good else semantic.mutedText,
+            )
+            KeyValueRow(
+              label = "Cloudflare Tunnel",
+              value = when {
+                remoteStatus.cfConnected -> "Connected"
+                remoteStatus.cfInstalled -> "Installed (stopped)"
+                else -> "Not installed"
+              },
+              valueColor = if (remoteStatus.cfConnected) semantic.good else semantic.mutedText,
+            )
+          }
+          if (cloudSync != null) {
+            if (cloudSync.sinks.isEmpty()) {
+              KeyValueRow("Cloud Sinks", "None configured")
+            } else {
+              cloudSync.sinks.forEach { sink ->
+                KeyValueRow(
+                  label = sink.label,
+                  value = if (!sink.enabled) "Paused" else sink.err ?: if (sink.lastOk > 0L) "Synced ${Formatters.ago(sink.lastOk)}" else "Active",
+                  valueColor = if (sink.err != null) semantic.bad else if (sink.enabled) semantic.good else semantic.mutedText,
+                )
+              }
+            }
+          }
+          if (!state.syncErr.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("Sync error: ${state.syncErr}", style = MaterialTheme.typography.labelMedium, color = semantic.bad)
+          }
+        }
       }
     }
 

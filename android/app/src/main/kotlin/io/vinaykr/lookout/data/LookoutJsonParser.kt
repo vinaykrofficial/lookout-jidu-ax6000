@@ -7,6 +7,9 @@ object LookoutJsonParser {
 
   fun parseState(jsonStr: String): LookoutState {
     val root = JSONObject(jsonStr)
+    if (root.optInt("schema", 0) == 2 || (root.has("history") && root.has("caps"))) {
+      return parseStateV2(root)
+    }
     val routerObj = root.optJSONObject("router") ?: JSONObject()
     val wanObj = root.optJSONObject("wan") ?: JSONObject()
     val histObj = root.optJSONObject("hist") ?: JSONObject()
@@ -43,6 +46,363 @@ object LookoutJsonParser {
       adguard = parseAdguard(adguardObj),
       days = root.optStringList("days"),
       events = parseEvents(root.optJSONArray("events")),
+    )
+  }
+
+  private fun parseStateV2(root: JSONObject): LookoutState {
+    val youObj = root.optJSONObject("you")
+    val youIp = youObj?.optStringOrNull("ip") ?: root.optStringOrNull("you")
+    val routerObj = root.optJSONObject("router") ?: JSONObject()
+    val lanObj = root.optJSONObject("lan") ?: JSONObject()
+    val segments = lanObj.optJSONArray("segments")
+    var lanIp = "192.168.2.1"
+    var lanIf = "br-lan"
+    if (segments != null && segments.length() > 0) {
+      var chosen = segments.optJSONObject(0)
+      for (i in 0 until segments.length()) {
+        val seg = segments.optJSONObject(i) ?: continue
+        if (seg.optString("role") == "lan" && !seg.optStringOrNull("ip4").isNullOrBlank()) {
+          chosen = seg; break
+        }
+      }
+      lanIp = chosen?.optStringOrNull("ip4") ?: lanIp
+      lanIf = chosen?.optStringOrNull("ifname") ?: lanIf
+    }
+
+    val ctObj = routerObj.optJSONObject("conntrack") ?: JSONObject()
+    val storageArr = routerObj.optJSONArray("storage")
+    var flash = StorageSpace(0L, 0L, 0L)
+    var ram = StorageSpace(0L, 0L, 0L)
+    if (storageArr != null) {
+      for (i in 0 until storageArr.length()) {
+        val st = storageArr.optJSONObject(i) ?: continue
+        val tot = st.optLong("total_bytes", 0L) / 1024L
+        val free = st.optLong("free_bytes", 0L) / 1024L
+        val used = (st.optLong("used_bytes", (st.optLong("total_bytes", 0L) - st.optLong("free_bytes", 0L)).coerceAtLeast(0L))) / 1024L
+        val sp = StorageSpace(usedKb = used, totalKb = tot, freeKb = free)
+        when (st.optString("role")) {
+          "data" -> flash = sp
+          "run" -> ram = sp
+        }
+      }
+    }
+    val vendorObj = root.optJSONObject("vendor") ?: JSONObject()
+    val sshObj = vendorObj.optJSONObject("ssh_guard") ?: JSONObject()
+    val selfObj = routerObj.optJSONObject("self") ?: JSONObject()
+    val loadVal = routerObj.optNullableDouble("load1")
+    val routerInfo = RouterInfo(
+      model = routerObj.optString("model", "OpenWrt Router"),
+      fw = routerObj.optString("firmware", ""),
+      soc = routerObj.optString("soc", ""),
+      uptime = routerObj.optLong("uptime_s", 0L),
+      cpu = routerObj.optDouble("cpu_pct", 0.0).orZero(),
+      memTotalKb = routerObj.optLong("mem_total_bytes", 0L) / 1024L,
+      memAvailKb = routerObj.optLong("mem_avail_bytes", 0L) / 1024L,
+      load = loadVal?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "0.00",
+      conntrack = ctObj.optInt("count", 0),
+      conntrackMax = ctObj.optInt("max", 0),
+      lanIp = lanIp,
+      lanIf = lanIf,
+      port = 8080,
+      cpuHist = routerObj.optDoubleList("cpu_hist"),
+      memHist = routerObj.optDoubleList("mem_hist"),
+      flash = flash,
+      ramdisk = ram,
+      ssh = SshInfo(
+        ok = sshObj.optBoolean("ok", false),
+        port = sshObj.optInt("port", 22),
+        listening = sshObj.optBoolean("listening", false),
+        iface = sshObj.optString("iface", "LAN"),
+      ),
+      nd = LookoutFootprint(
+        dataKb = selfObj.optLong("data_bytes", 0L) / 1024L,
+        httpdKb = selfObj.optLong("httpd_rss_bytes", 0L) / 1024L,
+        tmpKb = selfObj.optLong("run_bytes", 0L) / 1024L,
+        collectorKb = selfObj.optLong("collector_rss_bytes", 0L) / 1024L,
+      ),
+      tempC = routerObj.optNullableDouble("temp_c"),
+      kernel = routerObj.optString("kernel", ""),
+      hostname = routerObj.optString("hostname", ""),
+    )
+
+    val wanObj = root.optJSONObject("wan") ?: JSONObject()
+    val latObj = wanObj.optJSONObject("latency_ms") ?: JSONObject()
+    val wanInfo = WanInfo(
+      ifname = wanObj.optString("ifname", "wan"),
+      ip = wanObj.optString("ip4", ""),
+      peer = wanObj.optString("peer", ""),
+      isp = wanObj.optString("isp", ""),
+      ispOrg = wanObj.optString("isp_org", ""),
+      downBps = wanObj.optDouble("down_bps", 0.0).orZero(),
+      upBps = wanObj.optDouble("up_bps", 0.0).orZero(),
+      todayRx = wanObj.optLong("today_rx_bytes", 0L),
+      todayTx = wanObj.optLong("today_tx_bytes", 0L),
+      spark = wanObj.optDoubleList("spark_down_mbps"),
+      latCf = latObj.optNullableDouble("cloudflare"),
+      latG = latObj.optNullableDouble("google"),
+      latIsp = latObj.optNullableDouble("isp"),
+    )
+
+    val radiosArr = root.optJSONArray("radios")
+    val radios = if (radiosArr != null) {
+      List(radiosArr.length()) { idx ->
+        val r = radiosArr.optJSONObject(idx) ?: JSONObject()
+        val bss = r.optJSONArray("bss")
+        var primarySsid = ""
+        var primaryIf = r.optString("id", "")
+        if (bss != null && bss.length() > 0) {
+          val b0 = bss.optJSONObject(0)
+          primaryIf = b0?.optString("ifname", primaryIf) ?: primaryIf
+          for (j in 0 until bss.length()) {
+            val bj = bss.optJSONObject(j) ?: continue
+            val s = bj.optString("ssid", "")
+            if (s.isNotBlank() && !bj.optBoolean("hidden", false)) { primarySsid = s; break }
+          }
+          if (primarySsid.isBlank()) primarySsid = b0?.optString("ssid", "") ?: ""
+        }
+        RadioInfo(
+          ifname = primaryIf,
+          ssid = primarySsid,
+          channel = r.optInt("channel", 0),
+          band = r.optString("band", "5"),
+          width = r.optInt("width_mhz", 0),
+          txPower = r.optInt("txpower_dbm", 0),
+        )
+      }
+    } else emptyList()
+
+    val histObj = root.optJSONObject("history") ?: JSONObject()
+    fun v2Series(key: String): HistorySeries {
+      val b = histObj.optJSONObject(key) ?: JSONObject()
+      return HistorySeries(
+        down = b.optDoubleList("d"),
+        up = b.optDoubleList("u"),
+        wifi = b.optDoubleList("w"),
+        conn = b.optIntList("c"),
+      )
+    }
+    val totObj = histObj.optJSONObject("totals") ?: JSONObject()
+    val totals = buildMap {
+      totObj.keys().forEach { k ->
+        val t = totObj.optJSONObject(k) ?: return@forEach
+        put(k, BucketTotal(rx = t.optLong("rx_bytes", 0L), tx = t.optLong("tx_bytes", 0L), wifi = t.optLong("wifi_bytes", 0L), spanSec = t.optLong("span_s", 0L)))
+      }
+    }
+    val histData = HistoryData(v2Series("h1"), v2Series("d1"), v2Series("w1"), v2Series("m1"), totals)
+
+    val devsArr = root.optJSONArray("devices")
+    val devices = if (devsArr != null) {
+      List(devsArr.length()) { i ->
+        val o = devsArr.optJSONObject(i) ?: JSONObject()
+        val l = o.optJSONObject("link") ?: JSONObject()
+        val lType = l.optString("type", "wifi")
+        val dn = o.optJSONObject("dns") ?: JSONObject()
+        val uObj = o.optJSONObject("using") ?: JSONObject()
+        val flowsArr = o.optJSONArray("flows")
+        val flows = if (flowsArr != null) {
+          List(flowsArr.length()) { j ->
+            val f = flowsArr.optJSONArray(j)
+            DeviceFlow(f?.optString(0, "") ?: "", f?.optString(1, "") ?: "", f?.optInt(2, 0) ?: 0, f?.optLong(3, 0L) ?: 0L)
+          }
+        } else emptyList()
+        val uAppsArr = uObj.optJSONArray("apps")
+        val uApps = if (uAppsArr != null) {
+          List(uAppsArr.length()) { j ->
+            val a = uAppsArr.optJSONArray(j)
+            UsingApp(a?.optString(0, "") ?: "", a?.optInt(1, 0) ?: 0, a?.optLong(2, 0L) ?: 0L, a?.optLong(3, 0L) ?: 0L)
+          }
+        } else emptyList()
+        val md = o.optJSONObject("mdns")?.let { m ->
+          DeviceMdns(model = m.optStringOrNull("model"), manufacturer = m.optStringOrNull("maker"), services = m.optStringList("services"), routerBehind = null)
+        }
+        val txBps = l.optNullableDouble("tx_rate_bps")
+        val rxBps = l.optNullableDouble("rx_rate_bps")
+        DeviceInfo(
+          mac = o.optString("mac", ""),
+          ip = o.optString("ip4", ""),
+          host = o.optStringOrNull("host"),
+          name = o.optStringOrNull("name"),
+          band = l.optStringOrNull("band"),
+          wired = lType == "wired",
+          port = l.optStringOrNull("port"),
+          channel = if (l.has("channel") && !l.isNull("channel")) l.optInt("channel") else null,
+          ssid = l.optStringOrNull("ssid"),
+          sig = if (l.has("signal_dbm") && !l.isNull("signal_dbm")) l.optInt("signal_dbm") else null,
+          linkTx = txBps?.let { it / 1e6 },
+          linkRx = rxBps?.let { it / 1e6 },
+          inactiveMs = l.optLong("inactive_ms", 0L),
+          conn = l.optInt("connected_s", 0),
+          downBps = o.optDouble("down_bps", 0.0).orZero(),
+          upBps = o.optDouble("up_bps", 0.0).orZero(),
+          retry = l.optInt("retry_pct", 0),
+          spark = o.optDoubleList("spark_down_mbps"),
+          act = o.optDoubleList("act"),
+          sigh = o.optIntList("sig_hist"),
+          firstSeen = o.optLong("first_seen", 0L),
+          blocked = o.optBoolean("blocked", false),
+          blkCount = dn.optInt("blocked_today", 0),
+          doms = parseNamedCountArray(dn.optJSONArray("domains")),
+          apps = parseNamedCountArray(dn.optJSONArray("apps")),
+          flows = flows,
+          using = UsingNow(
+            apps = uApps,
+            ips = uObj.optInt("ips", 0),
+            sites = parseSitesList(uObj.optJSONArray("sites")),
+            p2p = uObj.optInt("p2p", 0),
+            cast = uObj.optJSONObject("cast")?.optStringOrNull("from"),
+            castTo = uObj.optJSONObject("castto")?.optStringOrNull("to"),
+          ),
+          md = md,
+          deviceType = o.optStringOrNull("device_type"),
+          isPrivate = o.optBoolean("private", false),
+          nodeId = l.optStringOrNull("node"),
+          vpnId = o.optJSONObject("vpn")?.optStringOrNull("id"),
+        )
+      }
+    } else emptyList()
+
+    val offArr = root.optJSONArray("offline")
+    val offline = if (offArr != null) {
+      List(offArr.length()) { i ->
+        val o = offArr.optJSONObject(i) ?: JSONObject()
+        val md = o.optJSONObject("mdns")?.let { m ->
+          DeviceMdns(model = m.optStringOrNull("model"), manufacturer = m.optStringOrNull("maker"), services = m.optStringList("services"), routerBehind = null)
+        }
+        OfflineDevice(
+          mac = o.optString("mac", ""),
+          lastSeen = o.optLong("last_seen", 0L),
+          name = o.optStringOrNull("name"),
+          host = o.optStringOrNull("host"),
+          ip = o.optStringOrNull("ip4"),
+          blocked = o.optBoolean("blocked", false),
+          md = md,
+        )
+      }
+    } else emptyList()
+
+    val whObj = root.optJSONObject("wifi_health") ?: JSONObject()
+    val rhObj = whObj.optJSONObject("retry_hist") ?: JSONObject()
+    val dnsObj = root.optJSONObject("dns") ?: JSONObject()
+    val dnsToday = dnsObj.optJSONObject("today") ?: JSONObject()
+    val dnsUp = dnsObj.optJSONObject("upstream")
+    val abObj = root.optJSONObject("adblock") ?: JSONObject()
+    val agObj = root.optJSONObject("adguard") ?: JSONObject()
+    val syncObj = root.optJSONObject("sync") ?: JSONObject()
+    val featObj = root.optJSONObject("features") ?: JSONObject()
+    val setupObj = root.optJSONObject("setup") ?: JSONObject()
+    val capsObj = root.optJSONObject("caps") ?: JSONObject()
+
+    val healthArr = root.optJSONArray("health")
+    val healthList = if (healthArr != null) {
+      List(healthArr.length()) { i ->
+        val h = healthArr.optJSONObject(i) ?: JSONObject()
+        HealthWarning(
+          id = h.optString("id", ""),
+          level = h.optString("level", "warn"),
+          since = h.optLong("since", 0L),
+          text = h.optString("text", ""),
+          action = h.optStringOrNull("action"),
+        )
+      }.filter { it.text.isNotBlank() }
+    } else emptyList()
+
+    val nodesArr = root.optJSONArray("nodes")
+    val nodes = if (nodesArr != null) {
+      List(nodesArr.length()) { i ->
+        val n = nodesArr.optJSONObject(i) ?: JSONObject()
+        AccessPointNode(
+          id = n.optString("id", ""),
+          name = n.optString("name", n.optString("id", "AP")),
+          ip = n.optStringOrNull("ip"),
+          mac = n.optStringOrNull("mac"),
+          state = n.optString("state", "ok"),
+          latencyMs = n.optNullableDouble("latency_ms"),
+          lastOk = n.optLong("last_ok", 0L),
+          stations = if (n.has("stations") && !n.isNull("stations")) n.optInt("stations") else null,
+          model = n.optStringOrNull("model"),
+        )
+      }.filter { it.id.isNotBlank() }
+    } else emptyList()
+
+    val roamArr = root.optJSONArray("roaming")
+    val roaming = if (roamArr != null) {
+      List(roamArr.length()) { i ->
+        val r = roamArr.optJSONObject(i) ?: JSONObject()
+        RoamingEvent(
+          ts = r.optLong("ts", 0L),
+          mac = r.optString("mac", ""),
+          fromNode = r.optStringOrNull("from"),
+          toNode = r.optStringOrNull("to"),
+          signalDbm = if (r.has("signal_dbm") && !r.isNull("signal_dbm")) r.optInt("signal_dbm") else null,
+        )
+      }
+    } else emptyList()
+
+    val vpnObj = root.optJSONObject("vpn")
+    val vpnConnsArr = vpnObj?.optJSONArray("conns")
+    val vpnConns = if (vpnConnsArr != null) {
+      List(vpnConnsArr.length()) { i ->
+        val c = vpnConnsArr.optJSONObject(i) ?: JSONObject()
+        VpnConfigConn(
+          id = c.optString("id", ""),
+          name = c.optString("name", c.optString("id", "VPN")),
+          kind = c.optString("kind", "wg"),
+          server = c.optStringOrNull("server"),
+          up = c.optBoolean("up", false),
+          enabled = c.optBoolean("enabled", true),
+          devicesCount = c.optInt("devices", c.optJSONArray("macs")?.length() ?: 0),
+        )
+      }
+    } else emptyList()
+
+    return LookoutState(
+      you = youIp,
+      version = root.optString("version", ""),
+      ts = root.optLong("ts", System.currentTimeMillis() / 1000L),
+      router = routerInfo,
+      wan = wanInfo,
+      radios = radios,
+      hist = histData,
+      devices = devices,
+      offline = offline,
+      retry5 = rhObj.optIntList("5"),
+      retry24 = rhObj.optIntList("2.4"),
+      dns = DnsStats(
+        today = dnsToday.optInt("queries", 0),
+        cached = dnsToday.optInt("cached", 0),
+        fwd = dnsToday.optInt("forwarded", 0),
+        fail = dnsToday.optInt("failed", 0),
+        apps = parseNamedCountArray(dnsObj.optJSONArray("apps")),
+        logging = dnsObj.optBoolean("logging", false),
+        adguard = abObj.optString("engine") == "adguard" || agObj.optBoolean("installed", false),
+      ),
+      feed = parseFeed(root.optJSONArray("feed")),
+      syncOn = syncObj.optBoolean("on", false),
+      adblock = AdblockState(
+        on = abObj.optBoolean("on", false),
+        busy = abObj.optBoolean("busy", false),
+        count = abObj.optInt("count", 0),
+        updated = abObj.optLong("updated", 0L),
+        today = abObj.optInt("blocked_today", 0),
+        top = parseNamedCountArray(abObj.optJSONArray("top")),
+        allow = abObj.optStringList("allow"),
+        msg = abObj.optStringOrNull("msg"),
+      ),
+      adguard = parseAdguard(agObj),
+      days = root.optStringList("days"),
+      events = parseEvents(root.optJSONArray("events")),
+      health = healthList,
+      nodes = nodes,
+      roaming = roaming,
+      vpn = vpnConns,
+      vpnSupported = capsObj.optJSONObject("vpn")?.optBoolean("ok", false) ?: (vpnObj != null),
+      syncQueued = syncObj.optInt("queued", 0),
+      syncLastOk = syncObj.optLong("last_ok", 0L),
+      syncErr = syncObj.optStringOrNull("err"),
+      dnsUpstream = dnsUp?.optStringOrNull("provider"),
+      dnsUpstreamEditable = dnsUp?.optBoolean("editable", false) ?: false,
+      perDeviceDomains = featObj.optBoolean("per_device_domains", true),
+      isApMode = setupObj.optString("topology") == "ap",
     )
   }
 
@@ -529,6 +889,212 @@ object LookoutJsonParser {
       ok = o.optBoolean("ok", false),
       readyIn = o.optInt("ready_in", 30),
       file = o.optStringOrNull("file"),
+    )
+  }
+
+  fun parsePerf(jsonStr: String): PerfData {
+    val o = JSONObject(jsonStr)
+    val memObj = o.optJSONObject("mem")
+    val mem = memObj?.let {
+      PerfMemory(
+        total = it.optLong("total", 0L),
+        avail = it.optLong("avail", 0L),
+        free = it.optLong("free", 0L),
+        cache = it.optLong("cache", 0L),
+        files = it.optLong("files", 0L),
+        services = it.optLong("services", 0L),
+        core = it.optLong("core", 0L),
+      )
+    }
+    val groupsArr = o.optJSONArray("groups")
+    val groups = if (groupsArr != null) {
+      List(groupsArr.length()) { i ->
+        val g = groupsArr.optJSONObject(i) ?: JSONObject()
+        val topArr = g.optJSONArray("top")
+        val procs = if (topArr != null) {
+          List(topArr.length()) { j ->
+            val p = topArr.optJSONObject(j) ?: JSONObject()
+            PerfProcess(
+              pid = p.optInt("pid", 0),
+              name = p.optString("name", ""),
+              cpuPct = p.optDouble("cpu_pct", 0.0).orZero(),
+              memBytes = p.optLong("mem_bytes", 0L),
+            )
+          }
+        } else emptyList()
+        PerfGroup(
+          id = g.optString("id", ""),
+          svc = g.optStringOrNull("svc"),
+          cpuPct = g.optDouble("cpu_pct", 0.0).orZero(),
+          memBytes = g.optLong("mem_bytes", 0L),
+          procCount = g.optInt("n", procs.size),
+          top = procs,
+        )
+      }
+    } else emptyList()
+    val histCpu = o.optJSONObject("hist")?.optJSONObject("h")?.optIntList("cpu")
+      ?.map { it / 10.0 } ?: emptyList()
+    return PerfData(
+      pending = o.optBoolean("pending", false),
+      ts = o.optLong("t", 0L),
+      cores = o.optInt("cores", 0),
+      cpuPct = o.optDouble("cpu_pct", 0.0).orZero(),
+      load = o.optDoubleList("load"),
+      tempC = o.optNullableDouble("temp_c"),
+      mem = mem,
+      groups = groups,
+      cpuHist = histCpu,
+    )
+  }
+
+  fun parseChannels(jsonStr: String): ChannelsData {
+    val o = JSONObject(jsonStr)
+    val radiosArr = o.optJSONArray("radios")
+    var newestScan = o.optLong("t", 0L)
+    val radios = if (radiosArr != null) {
+      List(radiosArr.length()) { i ->
+        val r = radiosArr.optJSONObject(i) ?: JSONObject()
+        newestScan = maxOf(newestScan, r.optLong("scanned_at", 0L))
+        val busyObj = r.optJSONObject("busy")
+        val busyMap = buildMap {
+          busyObj?.keys()?.forEach { k ->
+            k.toIntOrNull()?.let { ch -> put(ch, busyObj.optInt(k, 0)) }
+          }
+        }
+        val netsArr = r.optJSONArray("nets")
+        val nets = if (netsArr != null) {
+          List(netsArr.length()) { j ->
+            val n = netsArr.optJSONObject(j) ?: JSONObject()
+            ChannelNeighbor(
+              bssid = n.optString("bssid", ""),
+              ssid = n.optString("ssid", "<Hidden>"),
+              ch = n.optInt("ch", 0),
+              widthMhz = n.optInt("width_mhz", 20),
+              signalDbm = if (n.has("signal_dbm") && !n.isNull("signal_dbm")) n.optInt("signal_dbm") else null,
+              gen = if (n.has("gen") && !n.isNull("gen")) n.optInt("gen") else null,
+            )
+          }
+        } else emptyList()
+        ChannelRadio(
+          id = r.optString("id", ""),
+          band = r.optString("band", "5"),
+          ssid = r.optString("ssid", ""),
+          channel = r.optInt("channel", 0),
+          widthMhz = r.optInt("width_mhz", 0),
+          widthsMhz = r.optIntList("widths_mhz"),
+          busy = busyMap,
+          nets = nets,
+        )
+      }
+    } else emptyList()
+    return ChannelsData(
+      pending = o.optBoolean("pending", false),
+      unsupported = o.optBoolean("unsupported", false),
+      canChange = o.optBoolean("can_change", false),
+      scannedAt = newestScan,
+      radios = radios,
+      radarEvents = o.optJSONArray("radar_week")?.length() ?: 0,
+    )
+  }
+
+  fun parseVpnPage(jsonStr: String): VpnPageData {
+    val o = JSONObject(jsonStr)
+    val chk = o.optJSONObject("check") ?: JSONObject()
+    val tunArr = o.optJSONArray("tunnels")
+    val tunnels = if (tunArr != null) {
+      List(tunArr.length()) { i ->
+        val t = tunArr.optJSONObject(i) ?: JSONObject()
+        VpnTunnelItem(
+          dev = t.optString("dev", ""),
+          iface = t.optStringOrNull("iface"),
+          kind = t.optString("kind", "wg"),
+          up = t.optBoolean("up", false),
+          ok = t.optBoolean("ok", true),
+          why = t.optStringOrNull("why"),
+        )
+      }
+    } else emptyList()
+    val tsObj = o.optJSONObject("ts")
+    val tsNodesArr = tsObj?.optJSONArray("nodes")
+    val tsNodes = if (tsNodesArr != null) {
+      List(tsNodesArr.length()) { i ->
+        val n = tsNodesArr.optJSONObject(i) ?: JSONObject()
+        TsExitNode(
+          id = n.optString("id", n.optString("ip", "")),
+          name = n.optString("name", n.optString("ip", "Exit node")),
+          ip = n.optStringOrNull("ip"),
+          online = n.optBoolean("online", true),
+          active = n.optBoolean("active", false),
+        )
+      }
+    } else emptyList()
+    return VpnPageData(
+      ok = chk.optBoolean("ok", false),
+      why = chk.optStringOrNull("why"),
+      whyText = chk.optStringOrNull("why_text"),
+      installed = chk.optBoolean("installed", false),
+      proto = chk.optStringOrNull("proto"),
+      slotsFree = chk.optInt("slots_free", 0),
+      tunnels = tunnels,
+      tsState = tsObj?.optStringOrNull("state"),
+      tsExitNodes = tsNodes,
+    )
+  }
+
+  fun parseRemoteStatus(jsonStr: String): RemoteAccessStatus {
+    val o = JSONObject(jsonStr)
+    val ts = o.optJSONObject("tailscale") ?: JSONObject()
+    val cf = o.optJSONObject("cloudflare") ?: JSONObject()
+    return RemoteAccessStatus(
+      firmware = o.optString("firmware", ""),
+      pkgManager = o.optString("pkg_manager", ""),
+      tsInstalled = ts.optBoolean("installed", false),
+      tsConnected = ts.optBoolean("connected", false) || ts.optString("state") == "Running",
+      tsUrl = ts.optStringOrNull("url"),
+      tsHost = ts.optStringOrNull("hostname"),
+      cfInstalled = cf.optBoolean("installed", false),
+      cfConnected = cf.optBoolean("connected", false) || cf.optBoolean("running", false),
+      cfUrl = cf.optStringOrNull("url"),
+    )
+  }
+
+  fun parseCloudSync(jsonStr: String): CloudSyncData {
+    val o = JSONObject(jsonStr)
+    val arr = o.optJSONArray("sinks")
+    val sinks = if (arr != null) {
+      List(arr.length()) { i ->
+        val s = arr.optJSONObject(i) ?: JSONObject()
+        val st = s.optJSONObject("status")
+        SyncSinkInfo(
+          id = s.optString("id", ""),
+          label = s.optString("label", s.optString("id", "Sink")),
+          type = s.optString("type", ""),
+          enabled = s.optBoolean("enabled", false),
+          level = s.optStringOrNull("level"),
+          hasToken = s.optBoolean("has_token", false),
+          lastOk = st?.optLong("last_ok", 0L) ?: 0L,
+          err = st?.optStringOrNull("err"),
+        )
+      }
+    } else emptyList()
+    return CloudSyncData(
+      where = o.optString("where", ""),
+      perDeviceDomains = o.optBoolean("per_device_domains", false),
+      sinks = sinks,
+    )
+  }
+
+  fun parseRouterUpdate(jsonStr: String): RouterOtaUpdate {
+    val o = JSONObject(jsonStr)
+    val inst = o.optJSONObject("install") ?: JSONObject()
+    return RouterOtaUpdate(
+      current = o.optString("current", ""),
+      latest = o.optString("latest", ""),
+      newer = o.optBoolean("newer", false),
+      status = o.optString("status", ""),
+      error = o.optStringOrNull("error"),
+      canInstall = inst.optBoolean("can", false),
+      whyCannot = inst.optStringOrNull("why"),
     )
   }
 

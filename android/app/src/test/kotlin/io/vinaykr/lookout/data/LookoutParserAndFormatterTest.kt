@@ -344,4 +344,152 @@ class LookoutParserAndFormatterTest {
     assertEquals("YouTube", byDev[1].topApp.name)
     assertEquals("Instagram", byDev[1].runnerUps.single().name)
   }
+
+  @Test
+  fun parseState_parsesSchemaV2_healthNodesRoamingVpnAndDeviceExtras() {
+    val json = """
+      {
+        "schema": 2,
+        "version": "1.0.9",
+        "ts": 1796800000,
+        "you": {"ip": "192.168.2.50"},
+        "router": {
+          "model": "JioRouter AX6000",
+          "firmware": "OpenWrt 24.10",
+          "soc": "MT7986",
+          "uptime_s": 3600,
+          "cpu_pct": 14.5,
+          "temp_c": 52.3,
+          "kernel": "6.6.73",
+          "hostname": "LookoutRouter",
+          "mem_total_bytes": 524288000,
+          "mem_avail_bytes": 262144000,
+          "load1": 0.18,
+          "conntrack": {"count": 420, "max": 16384}
+        },
+        "lan": {"segments": [{"role": "lan", "ip4": "192.168.2.1", "ifname": "br-lan"}]},
+        "wan": {"ifname": "eth1", "ip4": "10.17.1.5", "peer": "10.17.1.1", "isp": "Excitel", "down_bps": 12000000, "up_bps": 3000000},
+        "radios": [],
+        "history": {"h1": {"d": [1.0, 2.0], "u": [0.5], "w": [0.1], "c": [10]}},
+        "health": [
+          {"id": "wan_drop", "level": "warn", "since": 1796799900, "text": "High packet loss on WAN", "action": "diagnostics"}
+        ],
+        "nodes": [
+          {"id": "ap-study", "name": "Study AP", "ip": "192.168.2.2", "state": "online", "latency_ms": 2.4, "stations": 4, "model": "AX3000"}
+        ],
+        "roaming": [
+          {"ts": 1796799950, "mac": "aa:bb:cc:dd:ee:01", "from": "Main", "to": "Study AP", "signal_dbm": -58}
+        ],
+        "vpn": {
+          "supported": true,
+          "conns": [
+            {"id": "wg0", "name": "Home WireGuard", "kind": "wg", "server": "1.2.3.4:51820", "up": true, "enabled": true, "devices": 1}
+          ]
+        },
+        "caps": {"dns_provider": true, "dns_provider_editable": true, "per_device_domains": true},
+        "sync": {"on": true, "queued": 2, "last_ok": 1796799900},
+        "devices": [
+          {
+            "mac": "aa:bb:cc:dd:ee:01",
+            "ip4": "192.168.2.50",
+            "host": "Pixel",
+            "device_type": "phone",
+            "private": true,
+            "vpn": {"id": "wg0"},
+            "link": {"type": "wifi", "band": "5", "signal_dbm": -55, "node": "ap-study"},
+            "down_bps": 500000,
+            "up_bps": 100000
+          }
+        ]
+      }
+    """.trimIndent()
+
+    val state = LookoutJsonParser.parseState(json)
+    assertEquals(52.3, state.router.tempC ?: 0.0, 0.01)
+    assertEquals("LookoutRouter", state.router.hostname)
+    assertEquals(1, state.health.size)
+    assertEquals("High packet loss on WAN", state.health[0].text)
+    assertEquals(1, state.nodes.size)
+    assertEquals("Study AP", state.nodes[0].name)
+    assertEquals(1, state.roaming.size)
+    assertEquals("Study AP", state.roaming[0].toNode)
+    assertEquals(-58, state.roaming[0].signalDbm)
+    assertTrue(state.vpnSupported)
+    assertEquals(1, state.vpn.size)
+    assertEquals("Home WireGuard", state.vpn[0].name)
+    assertTrue(state.syncOn)
+    assertEquals(2, state.syncQueued)
+    assertEquals("phone", state.devices[0].deviceType)
+    assertTrue(state.devices[0].isPrivate)
+    assertEquals("ap-study", state.devices[0].nodeId)
+    assertEquals("wg0", state.devices[0].vpnId)
+  }
+
+  @Test
+  fun parsePerf_channels_vpnPage_remote_sync_ota_work() {
+    val perfJson = """
+      {
+        "ts": 1796800100,
+        "cores": 4,
+        "cpu_pct": 28.4,
+        "load": [0.42, 0.31, 0.25],
+        "temp_c": 54.0,
+        "mem": {"total": 536870912, "avail": 268435456, "free": 100000000, "cache": 80000000, "files": 20000000, "services": 150000000, "core": 50000000},
+        "groups": [
+          {"id": "ads", "svc": "AdGuardHome", "cpu_pct": 12.1, "mem_b": 64000000, "n": 1, "top": [{"pid": 1420, "name": "AdGuardHome", "cpu_pct": 12.1, "mem_b": 64000000}]}
+        ],
+        "cpu_hist": [10.0, 15.0, 28.4]
+      }
+    """.trimIndent()
+    val perf = LookoutJsonParser.parsePerf(perfJson)
+    assertEquals(4, perf.cores)
+    assertEquals(28.4, perf.cpuPct, 0.01)
+    assertEquals("AdGuardHome", perf.groups[0].displayTitle)
+    assertEquals(1420, perf.groups[0].top[0].pid)
+
+    val chanJson = """
+      {
+        "can_change": true,
+        "t": 1796800100,
+        "radar_week": [{"t": 1796800050, "ch": 52}],
+        "radios": [
+          {
+            "id": "phy1-ap0",
+            "band": "5",
+            "ssid": "JioRouter_5G",
+            "channel": 36,
+            "width_mhz": 80,
+            "widths_mhz": [20, 40, 80],
+            "busy": {"36": 12, "44": 48},
+            "nets": [{"bssid": "11:22:33:44:55:66", "ssid": "Neighbor5G", "ch": 44, "width_mhz": 80, "signal_dbm": -62}]
+          }
+        ]
+      }
+    """.trimIndent()
+    val channels = LookoutJsonParser.parseChannels(chanJson)
+    assertTrue(channels.canChange)
+    assertEquals(1, channels.radarEvents)
+    assertEquals(36, channels.radios[0].channel)
+    assertEquals(12, channels.radios[0].busy[36])
+    assertEquals("Neighbor5G", channels.radios[0].nets[0].ssid)
+
+    val vpnJson = """
+      {
+        "check": {"ok": true, "slots_free": 2},
+        "tunnels": [{"dev": "wg0", "iface": "wg_home", "kind": "wireguard", "up": true, "ok": true}],
+        "ts": {"state": "Running", "nodes": [{"id": "n1", "name": "us-exit", "ip": "100.64.0.9", "online": true, "active": false}]}
+      }
+    """.trimIndent()
+    val vpn = LookoutJsonParser.parseVpnPage(vpnJson)
+    assertTrue(vpn.ok)
+    assertEquals("Running", vpn.tsState)
+    assertEquals("wg0", vpn.tunnels[0].dev)
+    assertEquals("us-exit", vpn.tsExitNodes[0].name)
+
+    val remote = LookoutJsonParser.parseRemoteStatus("""{"tailscale": {"installed": true, "state": "Running", "url": "https://router.tailnet.ts.net"}}""")
+    assertTrue(remote.tsInstalled && remote.tsConnected)
+
+    val ota = LookoutJsonParser.parseRouterUpdate("""{"current": "1.0.8", "latest": "1.0.9", "newer": true, "status": "update_available", "install": {"can": true}}""")
+    assertTrue(ota.newer && ota.canInstall)
+  }
 }

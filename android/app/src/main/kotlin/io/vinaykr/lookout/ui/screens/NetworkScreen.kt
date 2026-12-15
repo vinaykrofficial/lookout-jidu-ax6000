@@ -1,6 +1,7 @@
 package io.vinaykr.lookout.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,17 +16,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,9 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.vinaykr.lookout.data.ChannelsData
 import io.vinaykr.lookout.data.Formatters
 import io.vinaykr.lookout.data.InsightsData
 import io.vinaykr.lookout.data.LookoutState
+import io.vinaykr.lookout.data.VpnPageData
 import io.vinaykr.lookout.data.WifiSurvey
 import io.vinaykr.lookout.ui.RoomMeasureState
 import io.vinaykr.lookout.ui.components.CountryTrafficEntry
@@ -51,6 +58,7 @@ import io.vinaykr.lookout.ui.components.LookoutIcons
 import io.vinaykr.lookout.ui.components.SectionHeader
 import io.vinaykr.lookout.ui.components.SegmentedPills
 import io.vinaykr.lookout.ui.components.SignalBars
+import io.vinaykr.lookout.ui.components.StatusPill
 import io.vinaykr.lookout.ui.theme.LocalLookoutColors
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -62,24 +70,50 @@ fun NetworkScreen(
   insights: InsightsData?,
   wifiSurvey: WifiSurvey?,
   roomMeasure: RoomMeasureState,
+  channels: ChannelsData?,
+  channelsLoading: Boolean,
+  chanBusy: Boolean,
+  vpnData: VpnPageData?,
+  vpnLoading: Boolean,
+  vpnBusy: Boolean,
   redactIps: Boolean,
   onSelectDevice: (String) -> Unit,
   onMeasureRoom: (String) -> Unit,
   onDeleteRoom: (String) -> Unit,
   onRefreshInsights: () -> Unit,
+  onRefreshChannels: () -> Unit,
+  onChangeChannel: (String, Int, Int?) -> Unit,
+  onRefreshVpn: () -> Unit,
+  onAdoptVpn: (String?, String?) -> Unit,
+  onAssignDeviceVpn: (String, String?) -> Unit,
 ) {
   val semantic = LocalLookoutColors.current
-  var subTab by remember { mutableIntStateOf(0) } // 0 Topology, 1 Wi-Fi & Rooms, 2 Live Feed, 3 Data Map
+  var subTab by remember { mutableIntStateOf(0) } // 0 Topology, 1 Wi-Fi, 2 Channels, 3 VPN, 4 Feed, 5 Data Map
   var feedFilter by remember { mutableStateOf("") }
   var roomDraft by remember { mutableStateOf("") }
 
+  LaunchedEffect(subTab) {
+    when (subTab) {
+      2 -> if (channels == null && !channelsLoading) onRefreshChannels()
+      3 -> if (vpnData == null && !vpnLoading) onRefreshVpn()
+    }
+  }
+
   Column(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-      SegmentedPills(
-        options = listOf("Topology", "Wi-Fi", "Feed", "Data Map"),
-        selectedIndex = subTab,
-        onSelect = { subTab = it },
-      )
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp, vertical = 10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      listOf("Topology", "Wi-Fi", "Channels", "VPN", "Feed", "Data Map").forEachIndexed { idx, label ->
+        FilterChip(
+          selected = subTab == idx,
+          onClick = { subTab = idx },
+          label = { Text(label) },
+        )
+      }
     }
 
     LazyColumn(
@@ -170,6 +204,84 @@ fun NetworkScreen(
                           }
                         }
                       }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          if (state.nodes.isNotEmpty()) {
+            item {
+              LookoutCard {
+                SectionHeader(title = "Access Points", trailing = "${state.nodes.size} paired")
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  state.nodes.forEach { n ->
+                    val stateColor = when (n.state.lowercase()) {
+                      "online", "ok", "up" -> semantic.good
+                      "degraded", "warn" -> semantic.warn
+                      else -> semantic.bad
+                    }
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                          text = n.name.ifBlank { n.id },
+                          style = MaterialTheme.typography.titleSmall,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                        val meta = buildList {
+                          n.model?.takeIf { it.isNotBlank() }?.let { add(it) }
+                          n.ip?.takeIf { it.isNotBlank() }?.let { add(Formatters.redactIp(it, redactIps)) }
+                          n.stations?.let { add("$it clients") }
+                          n.latencyMs?.let { add("${it.roundToInt()} ms") }
+                        }.joinToString(" • ")
+                        if (meta.isNotBlank()) {
+                          Text(meta, style = MaterialTheme.typography.labelMedium, color = semantic.mutedText)
+                        }
+                      }
+                      StatusPill(text = n.state.uppercase(), dotColor = stateColor)
+                    }
+                    HorizontalDivider(color = semantic.cardBorder)
+                  }
+                }
+              }
+            }
+          }
+
+          if (state.roaming.isNotEmpty()) {
+            item {
+              val devByMac = remember(state.devices) { state.devices.associateBy { it.mac.lowercase() } }
+              LookoutCard {
+                SectionHeader(title = "Recent Roaming", trailing = "${state.roaming.size} events")
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  state.roaming.take(15).forEach { r ->
+                    val label = devByMac[r.mac.lowercase()]?.displayName ?: r.mac
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectDevice(r.mac) },
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                          text = "${r.fromNode ?: "?"} -> ${r.toNode ?: "?"}" +
+                            (r.signalDbm?.let { " • $it dBm" } ?: ""),
+                          style = MaterialTheme.typography.labelMedium,
+                          color = semantic.mutedText,
+                        )
+                      }
+                      Text(
+                        text = Formatters.clock(r.ts),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = semantic.mutedText,
+                      )
                     }
                   }
                 }
@@ -295,6 +407,347 @@ fun NetworkScreen(
         }
 
         2 -> {
+          // Radio Channels & Neighbor Congestion
+          item {
+            LookoutCard {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Wi-Fi Channel Analyzer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                  val sub = when {
+                    channels == null -> "Tap scan to inspect nearby APs & channel load"
+                    channels.scannedAt > 0L -> "Last scan ${Formatters.clock(channels.scannedAt)}"
+                    else -> "Channel utilization & DFS radar status"
+                  }
+                  Text(sub, style = MaterialTheme.typography.labelMedium, color = semantic.mutedText)
+                }
+                OutlinedButton(onClick = onRefreshChannels, enabled = !channelsLoading && !chanBusy) {
+                  Text(if (channelsLoading) "Scanning..." else "Scan")
+                }
+              }
+              if (channels != null && channels.radarEvents > 0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                StatusPill(
+                  text = "${channels.radarEvents} DFS radar event(s) logged",
+                  dotColor = semantic.warn,
+                )
+              }
+              if (chanBusy) {
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+              }
+            }
+          }
+
+          if (channels == null || channels.pending) {
+            item {
+              LookoutCard {
+                Text(
+                  if (channels?.pending == true) "Background Wi-Fi channel scan running on router..."
+                  else "Loading Wi-Fi channel data...",
+                  color = semantic.mutedText,
+                )
+              }
+            }
+          } else if (channels.unsupported) {
+            item {
+              LookoutCard {
+                Text("Channel scanning is unsupported on this firmware/driver.", color = semantic.mutedText)
+              }
+            }
+          } else {
+            channels.radios.forEach { radio ->
+              item {
+                LookoutCard {
+                  SectionHeader(
+                    title = "${radio.band} GHz • ${radio.ssid.ifBlank { radio.id }}",
+                    trailing = "Ch ${radio.channel} • ${radio.widthMhz} MHz",
+                    trailingColor = semantic.accent,
+                  )
+                  if (radio.busy.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Channel Utilization (busy %)", style = MaterialTheme.typography.labelLarge, color = semantic.mutedText)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      radio.busy.toSortedMap().forEach { (ch, busyPct) ->
+                        val active = ch == radio.channel
+                        val busyColor = when {
+                          busyPct >= 55 -> semantic.bad
+                          busyPct >= 25 -> semantic.warn
+                          else -> semantic.good
+                        }
+                        Surface(
+                          shape = RoundedCornerShape(10.dp),
+                          color = if (active) semantic.accent.copy(alpha = 0.16f) else semantic.pillSurface,
+                          modifier = Modifier.clickable(enabled = channels.canChange && !chanBusy && !active) {
+                            onChangeChannel(radio.band, ch, radio.widthMhz)
+                          },
+                        ) {
+                          Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                          ) {
+                            Text(
+                              text = "Ch $ch",
+                              style = MaterialTheme.typography.labelLarge,
+                              fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                              color = if (active) semantic.accent else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                              text = "$busyPct%",
+                              style = MaterialTheme.typography.labelSmall,
+                              color = busyColor,
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
+
+                  if (channels.canChange && radio.widthsMhz.size > 1) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Channel Width", style = MaterialTheme.typography.labelLarge, color = semantic.mutedText)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      radio.widthsMhz.forEach { w ->
+                        FilterChip(
+                          selected = w == radio.widthMhz,
+                          onClick = { if (!chanBusy && w != radio.widthMhz) onChangeChannel(radio.band, radio.channel, w) },
+                          label = { Text("$w MHz") },
+                          enabled = !chanBusy,
+                        )
+                      }
+                    }
+                  }
+
+                  if (radio.nets.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = semantic.cardBorder)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Nearby Networks (${radio.nets.size})", style = MaterialTheme.typography.labelLarge, color = semantic.mutedText)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                      radio.nets.sortedByDescending { it.signalDbm ?: -120 }.take(12).forEach { net ->
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                          verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                          Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                              text = net.ssid.ifBlank { "<Hidden SSID>" },
+                              style = MaterialTheme.typography.bodyMedium,
+                              fontWeight = FontWeight.Medium,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                              text = "${net.bssid} • Ch ${net.ch} (${net.widthMhz} MHz)",
+                              style = MaterialTheme.typography.labelMedium,
+                              color = semantic.mutedText,
+                            )
+                          }
+                          net.signalDbm?.let { sig ->
+                            Text(
+                              text = "$sig dBm",
+                              style = MaterialTheme.typography.labelLarge,
+                              color = if (sig >= -60) semantic.warn else semantic.mutedText,
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        3 -> {
+          // VPN Profiles, Tunnels & Per-Device Routing
+          item {
+            LookoutCard {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("VPN & Policy Routing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                  val subtitle = when {
+                    vpnData == null -> "Checking router VPN support..."
+                    !vpnData.ok -> vpnData.whyText ?: vpnData.why ?: "VPN routing unavailable on this device"
+                    else -> "${state.vpn.size} profile(s) • ${vpnData.slotsFree} slot(s) free"
+                  }
+                  Text(subtitle, style = MaterialTheme.typography.labelMedium, color = semantic.mutedText)
+                }
+                OutlinedButton(onClick = onRefreshVpn, enabled = !vpnLoading && !vpnBusy) {
+                  Text(if (vpnLoading) "Loading..." else "Refresh")
+                }
+              }
+              if (vpnBusy) {
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+              }
+              vpnData?.tsState?.takeIf { it.isNotBlank() }?.let { ts ->
+                Spacer(modifier = Modifier.height(8.dp))
+                StatusPill(
+                  text = "Tailscale: $ts",
+                  dotColor = if (ts.equals("Running", ignoreCase = true)) semantic.good else semantic.warn,
+                )
+              }
+            }
+          }
+
+          if (state.vpn.isNotEmpty()) {
+            item {
+              LookoutCard {
+                SectionHeader(title = "Configured Profiles", trailing = "${state.vpn.size} active")
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  state.vpn.forEach { v ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(v.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                          text = buildString {
+                            append(v.kind.uppercase())
+                            v.server?.takeIf { it.isNotBlank() }?.let { append(" • $it") }
+                            append(" • ${v.devicesCount} device(s)")
+                          },
+                          style = MaterialTheme.typography.labelMedium,
+                          color = semantic.mutedText,
+                        )
+                      }
+                      StatusPill(
+                        text = if (v.up) "UP" else if (v.enabled) "IDLE" else "OFF",
+                        dotColor = if (v.up) semantic.good else semantic.mutedText,
+                      )
+                    }
+                    HorizontalDivider(color = semantic.cardBorder)
+                  }
+                }
+              }
+            }
+          }
+
+          if (vpnData != null && vpnData.tunnels.isNotEmpty()) {
+            item {
+              LookoutCard {
+                SectionHeader(title = "Detected Router Tunnels", trailing = "${vpnData.tunnels.size}")
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  vpnData.tunnels.forEach { t ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text("${t.dev} (${t.kind})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        val info = listOfNotNull(t.iface, if (t.up) "up" else "down", t.why).joinToString(" • ")
+                        Text(info, style = MaterialTheme.typography.labelMedium, color = semantic.mutedText)
+                      }
+                      if (t.ok) {
+                        Button(onClick = { onAdoptVpn(t.dev, null) }, enabled = !vpnBusy) {
+                          Text("Adopt")
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (vpnData != null && vpnData.tsExitNodes.isNotEmpty()) {
+            item {
+              LookoutCard {
+                SectionHeader(title = "Tailscale Exit Nodes", trailing = "${vpnData.tsExitNodes.size}")
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  vpnData.tsExitNodes.forEach { node ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(node.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                          text = (node.ip ?: "") + if (node.online) " • Online" else " • Offline",
+                          style = MaterialTheme.typography.labelMedium,
+                          color = semantic.mutedText,
+                        )
+                      }
+                      if (node.active) {
+                        StatusPill(text = "Active", dotColor = semantic.good)
+                      } else if (node.online) {
+                        OutlinedButton(onClick = { onAdoptVpn(null, node.id) }, enabled = !vpnBusy) {
+                          Text("Use Exit")
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (state.vpn.isNotEmpty() && state.devices.isNotEmpty()) {
+            item {
+              LookoutCard {
+                SectionHeader(title = "Per-Device VPN Routing", trailing = "${state.devices.size} online")
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                  state.devices.take(25).forEach { dev ->
+                    Column {
+                      Text(
+                        text = dev.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { onSelectDevice(dev.mac) },
+                      )
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        FilterChip(
+                          selected = dev.vpnId.isNullOrBlank(),
+                          onClick = { if (!vpnBusy && !dev.vpnId.isNullOrBlank()) onAssignDeviceVpn(dev.mac, null) },
+                          label = { Text("Direct") },
+                          enabled = !vpnBusy,
+                        )
+                        state.vpn.forEach { profile ->
+                          FilterChip(
+                            selected = dev.vpnId == profile.id,
+                            onClick = { if (!vpnBusy && dev.vpnId != profile.id) onAssignDeviceVpn(dev.mac, profile.id) },
+                            label = { Text(profile.name) },
+                            enabled = !vpnBusy,
+                          )
+                        }
+                      }
+                    }
+                    HorizontalDivider(color = semantic.cardBorder)
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        4 -> {
           // Live Connections Feed
           item {
             OutlinedTextField(

@@ -29,8 +29,10 @@ class LookoutApiClient {
     method: String = "GET",
     body: JSONObject? = null,
     timeoutMs: Int = 8_000,
+    pathOverride: String? = null,
   ): String = withContext(Dispatchers.IO) {
-    val url = URL("${normalizedBase(baseUrl)}/api/x?op=$op")
+    val path = pathOverride ?: "/api/x?op=$op"
+    val url = URL("${normalizedBase(baseUrl)}$path")
     val conn = (url.openConnection() as HttpURLConnection).apply {
       requestMethod = method
       connectTimeout = timeoutMs
@@ -74,8 +76,75 @@ class LookoutApiClient {
   }
 
   suspend fun fetchState(baseUrl: String, accessKey: String): LookoutState {
-    val raw = request(baseUrl, accessKey, "state")
+    val raw = request(baseUrl, accessKey, "state&v=2")
     return LookoutJsonParser.parseState(raw)
+  }
+
+  suspend fun fetchPerf(baseUrl: String, accessKey: String): PerfData {
+    val raw = request(baseUrl, accessKey, "perf", timeoutMs = 8_000)
+    return LookoutJsonParser.parsePerf(raw)
+  }
+
+  suspend fun fetchChannels(baseUrl: String, accessKey: String): ChannelsData {
+    val raw = request(baseUrl, accessKey, "channels", timeoutMs = 10_000)
+    return LookoutJsonParser.parseChannels(raw)
+  }
+
+  suspend fun setRadioChannel(baseUrl: String, accessKey: String, band: String, ch: Int, width: Int?) {
+    val payload = JSONObject().put("band", band).put("ch", ch)
+    if (width != null) payload.put("width", width)
+    request(baseUrl, accessKey, "chan_set", method = "POST", body = payload, timeoutMs = 15_000)
+  }
+
+  suspend fun fetchVpn(baseUrl: String, accessKey: String): VpnPageData {
+    val raw = request(baseUrl, accessKey, "vpn", timeoutMs = 10_000)
+    return LookoutJsonParser.parseVpnPage(raw)
+  }
+
+  suspend fun setVpnDevice(baseUrl: String, accessKey: String, mac: String, via: String?) {
+    val payload = JSONObject().put("mac", mac)
+    if (!via.isNullOrBlank()) payload.put("via", via)
+    request(baseUrl, accessKey, "vpn_device", method = "POST", body = payload)
+  }
+
+  suspend fun setVpnConnEnabled(baseUrl: String, accessKey: String, id: String, name: String) {
+    val payload = JSONObject().put("id", id).put("name", name)
+    request(baseUrl, accessKey, "vpn_conn", method = "POST", body = payload)
+  }
+
+  suspend fun adoptVpnTunnel(baseUrl: String, accessKey: String, dev: String?, exit: String?) {
+    val payload = JSONObject()
+    if (!dev.isNullOrBlank()) payload.put("dev", dev)
+    if (!exit.isNullOrBlank()) payload.put("exit", exit)
+    request(baseUrl, accessKey, "vpn_adopt", method = "POST", body = payload)
+  }
+
+  suspend fun fetchRemoteStatus(baseUrl: String, accessKey: String): RemoteAccessStatus {
+    val raw = request(baseUrl, accessKey, "", pathOverride = "/api/remote/status")
+    return LookoutJsonParser.parseRemoteStatus(raw)
+  }
+
+  suspend fun fetchCloudSync(baseUrl: String, accessKey: String): CloudSyncData {
+    val raw = request(baseUrl, accessKey, "sync")
+    return LookoutJsonParser.parseCloudSync(raw)
+  }
+
+  suspend fun fetchRouterUpdate(baseUrl: String, accessKey: String, checkNow: Boolean = false): RouterOtaUpdate {
+    val raw = if (checkNow) {
+      request(baseUrl, accessKey, "update_check", method = "POST", body = JSONObject(), timeoutMs = 15_000)
+    } else {
+      request(baseUrl, accessKey, "update")
+    }
+    return LookoutJsonParser.parseRouterUpdate(raw)
+  }
+
+  suspend fun setDnsProvider(baseUrl: String, accessKey: String, provider: String) {
+    request(baseUrl, accessKey, "dns_provider", method = "POST", body = JSONObject().put("provider", provider), timeoutMs = 12_000)
+  }
+
+  suspend fun setPerDeviceDomains(baseUrl: String, accessKey: String, enabled: Boolean) {
+    val payload = JSONObject().put("set", JSONObject().put("per_device_domains", enabled))
+    request(baseUrl, accessKey, "features", method = "POST", body = payload)
   }
 
   suspend fun fetchDay(baseUrl: String, accessKey: String, date: String): DayUsage {
@@ -122,9 +191,23 @@ class LookoutApiClient {
     return LookoutJsonParser.parseWifiSurvey(raw)
   }
 
-  suspend fun renameDevice(baseUrl: String, accessKey: String, mac: String, name: String) {
+  suspend fun renameDevice(baseUrl: String, accessKey: String, mac: String, name: String, deviceType: String? = null) {
     val payload = JSONObject().put("mac", mac).put("name", name)
+    if (!deviceType.isNullOrBlank()) payload.put("device_type", deviceType)
     request(baseUrl, accessKey, "rename", method = "POST", body = payload)
+  }
+
+  suspend fun setDevicePrivacy(baseUrl: String, accessKey: String, mac: String, enabled: Boolean) {
+    val payload = JSONObject().put("mac", mac).put("enabled", enabled)
+    request(baseUrl, accessKey, "device_privacy", method = "POST", body = payload)
+  }
+
+  suspend fun eraseDeviceHistory(baseUrl: String, accessKey: String, mac: String) {
+    request(baseUrl, accessKey, "erase_history", method = "POST", body = JSONObject().put("mac", mac))
+  }
+
+  suspend fun kickDevice(baseUrl: String, accessKey: String, mac: String) {
+    request(baseUrl, accessKey, "kick", method = "POST", body = JSONObject().put("mac", mac))
   }
 
   suspend fun setDeviceBlocked(baseUrl: String, accessKey: String, mac: String, block: Boolean) {

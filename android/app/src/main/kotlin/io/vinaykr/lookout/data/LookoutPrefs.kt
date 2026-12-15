@@ -47,6 +47,43 @@ class LookoutPrefs(context: Context) {
       prefs.edit().putBoolean(KEY_AUTO_RELAUNCH, value).commit()
     }
 
+  var sshHost: String
+    get() = prefs.getString(KEY_SSH_HOST, "") ?: ""
+    set(value) {
+      prefs.edit().putString(KEY_SSH_HOST, value.trim()).apply()
+    }
+
+  var sshPort: Int
+    get() = prefs.getInt(KEY_SSH_PORT, 22).coerceIn(1, 65535)
+    set(value) {
+      prefs.edit().putInt(KEY_SSH_PORT, value.coerceIn(1, 65535)).apply()
+    }
+
+  var sshUser: String
+    get() = prefs.getString(KEY_SSH_USER, "root")?.ifBlank { "root" } ?: "root"
+    set(value) {
+      prefs.edit().putString(KEY_SSH_USER, value.trim().ifBlank { "root" }).apply()
+    }
+
+  var sshBranch: String
+    get() = prefs.getString(KEY_SSH_BRANCH, "main")?.ifBlank { "main" } ?: "main"
+    set(value) {
+      prefs.edit().putString(KEY_SSH_BRANCH, value.trim().ifBlank { "main" }).apply()
+    }
+
+  var sshSavePassword: Boolean
+    get() = prefs.getBoolean(KEY_SSH_SAVE_PASS, false)
+    set(value) {
+      prefs.edit().putBoolean(KEY_SSH_SAVE_PASS, value).apply()
+      if (!value) prefs.edit().remove(KEY_SSH_PASS).apply()
+    }
+
+  var sshPassword: String
+    get() = if (sshSavePassword) (prefs.getString(KEY_SSH_PASS, "") ?: "") else ""
+    set(value) {
+      if (sshSavePassword) prefs.edit().putString(KEY_SSH_PASS, value).apply()
+    }
+
   fun clearKey() {
     prefs.edit().remove(KEY_ACCESS_KEY).apply()
   }
@@ -59,5 +96,11 @@ class LookoutPrefs(context: Context) {
     private const val KEY_REDACT_IPS = "redact_ips"
     private const val KEY_POLL_SEC = "poll_sec"
     private const val KEY_AUTO_RELAUNCH = "pending_auto_relaunch"
+    private const val KEY_SSH_HOST = "ssh_host"
+    private const val KEY_SSH_PORT = "ssh_port"
+    private const val KEY_SSH_USER = "ssh_user"
+    private const val KEY_SSH_BRANCH = "ssh_branch"
+    private const val KEY_SSH_SAVE_PASS = "ssh_save_pass"
+    private const val KEY_SSH_PASS = "ssh_pass"
   }
 }
