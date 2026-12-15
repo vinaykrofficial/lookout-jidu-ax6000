@@ -722,15 +722,25 @@ local function step()
     wc = nd[rw.phys_ifname]; cur_wan = rw.phys_ifname
   end
   local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0, src = "dev:" .. tostring(cur_wan or "") }
+  local wan_cands
   -- hardware flow offloading: the WAN port's own counters (the kernel's miss offloaded traffic;
-  -- they include the Ethernet and PPPoE headers, a percent or two). A change of source skips one
-  -- sample (prev.wan.src)
-  if not AP and cfg.wan_port and L.sw then
-    local ok, sw_wan = pcall(L.sw.sample_wan, L.sw)
-    if ok and sw_wan then wan = sw_wan end
-  elseif not AP and L.wan_phys and NP.hw_bytes then
-    local ok, hw = pcall(NP.hw_bytes, NP, L.wan_phys)
-    if ok and hw then wan = { rx = hw.rx, tx = hw.tx, src = "hw:" .. L.wan_phys } end
+  -- they include the Ethernet and PPPoE headers, a percent or two). Some drivers only report one
+  -- direction in ethtool -S or L3 netdev under offload, so track candidates per direction.
+  if not AP then
+    wan_cands = {
+      l3 = wc and { rx = wc.rx_bytes or 0, tx = wc.tx_bytes or 0, key = "l3:" .. tostring(cur_wan or "") } or nil,
+    }
+    if rw and rw.phys_ifname and rw.phys_ifname ~= cur_wan and nd[rw.phys_ifname] then
+      local p = nd[rw.phys_ifname]
+      wan_cands.phys = { rx = p.rx_bytes or 0, tx = p.tx_bytes or 0, key = "phys:" .. rw.phys_ifname }
+    end
+    if cfg.wan_port and L.sw then
+      local ok, sw_wan = pcall(L.sw.sample_wan, L.sw)
+      if ok and sw_wan then wan = sw_wan; wan_cands.sw = { rx = sw_wan.rx or 0, tx = sw_wan.tx or 0, key = sw_wan.src, wrap32 = sw_wan.wrap32 } end
+    elseif L.wan_phys and NP.hw_bytes then
+      local ok, hw = pcall(NP.hw_bytes, NP, L.wan_phys)
+      if ok and hw then wan = { rx = hw.rx, tx = hw.tx, src = "hw:" .. L.wan_phys }; wan_cands.hw = { rx = hw.rx or 0, tx = hw.tx or 0, key = wan.src } end
+    end
   end
   local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx_bytes or 0) end
   if AP then
@@ -764,9 +774,35 @@ local function step()
     end
   end
   local drx, dtx, dwl = 0, 0, 0
-  -- (an access point that just found its uplink port starts counting there: no difference
-  -- between two different counters)
-  if prev.wan and dt > 0 and prev.wan.src == wan.src then
+  local function cand_d(cur, pre, field)
+    if not (cur and pre and dt > 0 and cur.key == pre.key) then return nil end
+    if cur.wrap32 then
+      local SWM = require("lookout.switch")
+      local is64 = L.sw and L.sw.is64 or false
+      return field == "rx" and SWM.delta(cur.rx, pre.rx, dt, is64) or SWM.delta(cur.tx, pre.tx, dt, is64)
+    end
+    return math.max(0, (cur[field] or 0) - (pre[field] or 0))
+  end
+  if not AP and wan_cands and prev.cands and dt > 0 then
+    if wan_cands.sw then
+      drx = cand_d(wan_cands.sw, prev.cands.sw, "rx") or 0
+      dtx = cand_d(wan_cands.sw, prev.cands.sw, "tx") or 0
+    else
+      local hw_r = cand_d(wan_cands.hw, prev.cands.hw, "rx")
+      local hw_t = cand_d(wan_cands.hw, prev.cands.hw, "tx")
+      local l3_r = cand_d(wan_cands.l3, prev.cands.l3, "rx")
+      local l3_t = cand_d(wan_cands.l3, prev.cands.l3, "tx")
+      local ph_r = cand_d(wan_cands.phys, prev.cands.phys, "rx")
+      local ph_t = cand_d(wan_cands.phys, prev.cands.phys, "tx")
+      drx = (hw_r and hw_r > 0 and hw_r) or (l3_r and l3_r > 0 and l3_r) or ph_r or hw_r or l3_r or 0
+      dtx = (hw_t and hw_t > 0 and hw_t) or (l3_t and l3_t > 0 and l3_t) or ph_t or hw_t or l3_t or 0
+    end
+    dwl = math.max(0, wl - (prev.wl or wl))
+    P.today.rx = P.today.rx + drx; P.today.tx = P.today.tx + dtx
+    COV.wan(drx + dtx)
+  elseif prev.wan and dt > 0 and prev.wan.src == wan.src then
+    -- (an access point that just found its uplink port starts counting there: no difference
+    -- between two different counters)
     if wan.wrap32 then
       local SWM = require("lookout.switch")
       local is64 = L.sw and L.sw.is64 or false
@@ -911,7 +947,7 @@ local function step()
       end
     end
   end
-  L.prev = { t = t, wan = { rx = wan.rx, tx = wan.tx, src = wan.src }, wl = wl, st = st, ctot = ctot, cidle = cidle, ports = pcount }
+  L.prev = { t = t, wan = { rx = wan.rx, tx = wan.tx, src = wan.src }, cands = wan_cands, wl = wl, st = st, ctot = ctot, cidle = cidle, ports = pcount }
 
   tail_step(t, devs)
   if not ONESHOT then guard(t); ST.budget_tick(t, E.event) end
