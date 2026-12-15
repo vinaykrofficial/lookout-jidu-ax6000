@@ -36,6 +36,7 @@ mkdir -p "$D" "$R"
 chmod 755 "$R"
 
 [ -f "$R/adblock.hosts" ] || { : > "$R/adblock.hosts"; chmod 644 "$R/adblock.hosts"; }
+[ -s "$R/adblock.hosts" ] || LOOKOUT_BASE="$B" LOOKOUT_DATA="$D" LOOKOUT_RUN="$R" "$B/adblock.sh" apply </dev/null >/dev/null 2>&1 || true
 [ -f "$R/dns.log" ] || : > "$R/dns.log"
 if id dnsmasq >/dev/null 2>&1; then
   chown dnsmasq "$R/dns.log" 2>/dev/null || chmod 666 "$R/dns.log"
@@ -222,6 +223,12 @@ def build_ipk(version: str, out_path: Path, mtime: int = 1765344000) -> Path:
         mode = 0o755 if p.suffix in {".lua", ".sh"} else 0o644
         data_entries.append((arc, payload, mode))
         installed_bytes += len(payload)
+
+    ver_file = ROOT / "packaging" / "VERSION"
+    if ver_file.exists():
+        vp = ver_file.read_bytes().replace(b"\r\n", b"\n")
+        data_entries.append(("./usr/share/lookout/VERSION", vp, 0o644))
+        installed_bytes += len(vp)
 
     control_txt = (
         f"Package: lookout-jidu\n"

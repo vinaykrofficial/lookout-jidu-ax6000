@@ -38,11 +38,15 @@ start_service() {
 
 	mkdir -p "$RUN" "$DATA"
 	[ -f "$RUN/adblock.hosts" ] || : > "$RUN/adblock.hosts"
-	[ -s "$RUN/adblock.hosts" ] || ND_BASE="$BASE" ND_DATA="$DATA" ND_RUN="$RUN" "$BASE/adblock.sh" apply </dev/null >/dev/null 2>&1 || true
+	[ -s "$RUN/adblock.hosts" ] || LOOKOUT_BASE="$BASE" LOOKOUT_DATA="$DATA" LOOKOUT_RUN="$RUN" "$BASE/adblock.sh" apply </dev/null >/dev/null 2>&1 || true
 
 	procd_open_instance collector
-	procd_set_param command /usr/bin/lua "$BASE/collector.lua"
+	procd_set_param command /usr/bin/lua "$BASE/lookoutd.lua"
 	procd_set_param env \
+		"LOOKOUT_BASE=$BASE" \
+		"LOOKOUT_DATA=$DATA" \
+		"LOOKOUT_RUN=$RUN" \
+		"LOOKOUT_HOME_CC=$home_cc" \
 		"ND_BASE=$BASE" \
 		"ND_DATA=$DATA" \
 		"ND_RUN=$RUN" \
@@ -65,7 +69,7 @@ start_service() {
 	else
 		procd_set_param command /usr/bin/lua "$BASE/httpd.lua" --serve "$bind_ip" "$port"
 	fi
-	procd_set_param env "ND_BASE=$BASE" "ND_DATA=$DATA" "ND_RUN=$RUN"
+	procd_set_param env "LOOKOUT_BASE=$BASE" "LOOKOUT_DATA=$DATA" "LOOKOUT_RUN=$RUN" "ND_BASE=$BASE" "ND_DATA=$DATA" "ND_RUN=$RUN"
 	procd_set_param respawn 3600 5 5
 	procd_set_param stderr 1
 	procd_close_instance

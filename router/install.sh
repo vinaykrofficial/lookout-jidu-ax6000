@@ -66,7 +66,9 @@ if [ "$SRC" != "$B" ]; then
   cp -a "$SRC"/. "$B"/
 fi
 
-chmod 755 "$B/collector.lua" "$B/httpd.lua" "$B/api.lua" "$B/probe.lua" \
+chmod 755 "$B/lookoutd.lua" "$B/collector.lua" "$B/httpd.lua" "$B/api.lua" "$B/probe.lua" \
+  "$B/cli.lua" "$B/ap-listen.lua" "$B/ap-poll.lua" "$B/command-job.lua" \
+  "$B/hello-ask.lua" "$B/remote-job.lua" "$B/sink-send.lua" "$B/update-run.lua" \
   "$B/start.sh" "$B/stop.sh" "$B/install.sh" "$B/uninstall.sh" \
   "$B/turso-send.sh" "$B/adblock.sh"
 chmod 755 "$R"

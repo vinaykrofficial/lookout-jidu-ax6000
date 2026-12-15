@@ -1,0 +1,4 @@
+# made by snapshot.py
+public/
+node_modules/
+.wrangler/

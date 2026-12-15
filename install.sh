@@ -83,6 +83,7 @@ elif fetch "$SRC_URL" "$TMP/src.tgz"; then
   ROUTER_DIR=$(find "$TMP" -maxdepth 2 -type d -name router | head -n 1)
   [ -n "$ROUTER_DIR" ] || { echo "ERROR: router/ directory not found in archive" >&2; exit 1; }
   cp -a "$ROUTER_DIR"/. "$DEST"/
+  [ -f "$ROUTER_DIR/../packaging/VERSION" ] && cp "$ROUTER_DIR/../packaging/VERSION" "$DEST/VERSION" || true
   rm -f "$DEST/schema.sql" "$DEST/turso.env.example"
 else
   echo "ERROR: failed to download lookout from GitHub (need curl, uclient-fetch, or wget)" >&2

@@ -1,0 +1,14 @@
+// The public demo at try-lookout.rohitm.dev: static files only. snapshot.py copies the dashboard
+// (router/www) into public/ with one snapshot of dev/mock.py's answers, which demo.js serves to the
+// page in the browser. Build and deploy with ./build.sh.
+{
+  "name": "lookout-demo",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "try-lookout.rohitm.dev", "custom_domain": true }],
+  "assets": {
+    "directory": "public",
+    // a page address (/devices, /settings) is the dashboard, as on the router
+    "not_found_handling": "single-page-application"
+  }
+}

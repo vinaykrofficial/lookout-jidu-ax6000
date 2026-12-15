@@ -1,6 +1,6 @@
 #!/bin/sh
 # Stop lookout cleanly so the collector saves history and flushes queued rows.
-R=${ND_RUN:-/tmp/lookout}
+R=${LOOKOUT_RUN:-${ND_RUN:-/tmp/lookout}}
 alive() { [ -f "$R/collector.pid" ] && kill -0 "$(cat "$R/collector.pid" 2>/dev/null)" 2>/dev/null; }
 if alive; then
   touch "$R/stop"

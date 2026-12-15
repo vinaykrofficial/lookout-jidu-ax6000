@@ -1,0 +1,2947 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lookout.invalid/schema/state.v2.schema.json",
+  "title": "lookout state document, schema 2",
+  "description": "What lookoutd writes to <run>/state.json and api.lua serves on op=state (plan section 5). Field reference: docs/schema.md. Unknown is null or absent, never 0 or \"\". Adding a field does not change the schema number, so objects allow extra keys. Lua encodes an empty table as [] or {}: validators must accept either for any array or object (tests/lib/jsonschema.lua does; dev/check-schema.py turns {} into [] where an array is expected).",
+  "type": "object",
+  "required": [
+    "schema",
+    "ts",
+    "interval_s",
+    "caps",
+    "router",
+    "wan",
+    "lan",
+    "radios",
+    "devices",
+    "offline",
+    "dns",
+    "history",
+    "setup",
+    "health",
+    "vendor"
+  ],
+  "properties": {
+    "schema": {
+      "const": 2
+    },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Running lookout release version (X.Y.Z) read from VERSION when installed; absent in dev/replay."
+    },
+    "ts": {
+      "$ref": "#/$defs/ts"
+    },
+    "interval_s": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "you": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ip": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mac": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/mac"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "description": "added by api.lua, not by the collector"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "caps": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "wifi": {
+          "$ref": "#/$defs/cap"
+        },
+        "wifi_retries": {
+          "$ref": "#/$defs/cap"
+        },
+        "wired_hosts": {
+          "$ref": "#/$defs/cap"
+        },
+        "flows": {
+          "$ref": "#/$defs/cap"
+        },
+        "dns_blocked": {
+          "$ref": "#/$defs/cap"
+        },
+        "block": {
+          "$ref": "#/$defs/cap"
+        },
+        "capture": {
+          "$ref": "#/$defs/cap"
+        },
+        "crash": {
+          "$ref": "#/$defs/cap"
+        },
+        "mdns": {
+          "$ref": "#/$defs/cap"
+        },
+        "geo": {
+          "$ref": "#/$defs/cap"
+        },
+        "sync": {
+          "$ref": "#/$defs/cap"
+        },
+        "ipv6": {
+          "$ref": "#/$defs/cap"
+        },
+        "vpn": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/cap"
+            }
+          ],
+          "properties": {
+            "why": {
+              "enum": [
+                "needs_nftables",
+                "ap_mode",
+                "marks_in_use",
+                null
+              ],
+              "description": "needs_nftables: the firewall is not nftables (vendor firmware, iptables); ap_mode: an access point (the main router routes); marks_in_use: another tool's rules use the packet-mark bits lookout needs, or a multi-WAN balancer is enabled"
+            },
+            "flush": {
+              "enum": [
+                "proc",
+                "conntrack",
+                false
+              ],
+              "description": "only with ok: how a device's open connections are deleted when its path changes. proc: written to /proc/net/nf_conntrack (OpenWrt's kernel); conntrack: the conntrack tool; false: no way, so they may stay on the old path for a few minutes"
+            }
+          },
+          "description": "per-device VPN routing (lookoutd, vpn.lua): ok on a router whose firewall is nftables; the top-level vpn is present only then"
+        },
+        "host_rates": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/cap"
+            }
+          ],
+          "properties": {
+            "wired": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "flow_bytes": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/cap"
+            }
+          ],
+          "properties": {
+            "coverage_pct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100
+            },
+            "offload": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "software": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "hardware": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "wed": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "measured": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ts"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "when coverage_pct was last measured"
+            }
+          }
+        },
+        "dns": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/cap"
+            }
+          ],
+          "properties": {
+            "all_clients": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        },
+        "adblock": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/cap"
+            }
+          ],
+          "properties": {
+            "managed": {
+              "type": "boolean"
+            }
+          }
+        },
+        "aps": {
+          "$ref": "#/$defs/cap",
+          "description": "whether this box asks the access points that share their devices (present only with nodes[]); ok false with why ap_mode on an access point"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/cap"
+      }
+    },
+    "router": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vendor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "soc": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "firmware": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "openwrt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kernel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hostname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uptime_s": {
+          "$ref": "#/$defs/count"
+        },
+        "cpu_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "load1": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "temp_c": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mem_total_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "mem_avail_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "conntrack": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "count": {
+              "$ref": "#/$defs/count"
+            },
+            "max": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        },
+        "cpu_hist": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "mem_hist": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "storage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/storage"
+          }
+        },
+        "self": {
+          "type": "object",
+          "properties": {
+            "collector_rss_bytes": {
+              "$ref": "#/$defs/bytes"
+            },
+            "httpd_rss_bytes": {
+              "$ref": "#/$defs/bytes"
+            },
+            "data_bytes": {
+              "$ref": "#/$defs/bytes"
+            },
+            "run_bytes": {
+              "$ref": "#/$defs/bytes"
+            },
+            "written_today_bytes": {
+              "$ref": "#/$defs/bytes"
+            },
+            "write_budget_bytes": {
+              "$ref": "#/$defs/bytes",
+              "description": "daily write budget (storage.write_budget_mb); over it periodic saves are stretched"
+            }
+          }
+        }
+      }
+    },
+    "wan": {
+      "$ref": "#/$defs/wan"
+    },
+    "wans": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/wan"
+      },
+      "description": "every WAN-role interface, best first; only when there is more than one (wan is the primary one)"
+    },
+    "lan": {
+      "type": "object",
+      "properties": {
+        "segments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment"
+          }
+        }
+      },
+      "required": [
+        "segments"
+      ]
+    },
+    "radios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/radio"
+      }
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/device"
+      }
+    },
+    "offline": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/offline"
+      }
+    },
+    "wifi_health": {
+      "type": "object",
+      "properties": {
+        "retry_hist": {
+          "type": "object",
+          "description": "seven-bin retry histogram, keyed by band",
+          "propertyNames": {
+            "$ref": "#/$defs/band"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxItems": 7
+          }
+        }
+      }
+    },
+    "dns": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "logging": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "all_clients": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "today": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "queries": {
+              "$ref": "#/$defs/count"
+            },
+            "cached": {
+              "$ref": "#/$defs/count"
+            },
+            "forwarded": {
+              "$ref": "#/$defs/count"
+            },
+            "failed": {
+              "$ref": "#/$defs/count"
+            },
+            "blocked": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        },
+        "apps": {
+          "$ref": "#/$defs/count_pair"
+        },
+        "upstream": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "provider": {
+              "enum": [
+                "google",
+                "cloudflare",
+                "isp",
+                "custom"
+              ]
+            },
+            "editable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "provider"
+          ]
+        }
+      }
+    },
+    "adblock": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "managed": {
+          "type": "boolean"
+        },
+        "count": {
+          "$ref": "#/$defs/count"
+        },
+        "updated": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "msg": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "blocked_today": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "top": {
+          "$ref": "#/$defs/count_pair"
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "AdGuard Home's web interface (engine adguard)"
+        },
+          "engine": {"enum": ["hosts", "adguard"], "description": "absent: hosts (the built-in list)"},
+          "lists": {"type": "array", "items": {"type": "string"}, "description": "AdGuard Home: the names of the lists turned on"},
+          "extra_list": {"type": "boolean", "description": "AdGuard Home lookout installed still has the list lookout added before 0.9.10 (adguard_drop_list takes it off)"},
+          "rss_bytes": {"type": "integer", "minimum": 0, "description": "AdGuard Home's memory (resident)"},
+          "adguard": {"type": "object", "description": "the offer to switch to AdGuard Home (adguard_install); absent where it can never run",
+            "properties": {"can": {"type": "boolean"}, "why": {"type": ["string", "null"]}, "download_bytes": {"type": "integer", "minimum": 0},
+              "installed_bytes": {"type": "integer", "minimum": 0}, "free_bytes": {"type": ["integer", "null"], "minimum": 0},
+              "mem_bytes": {"type": "integer", "minimum": 0, "description": "about how much memory it takes"}, "mem_free_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "memory available now (MemAvailable)"}, "mem_need_bytes": {"type": "integer", "minimum": 0, "description": "free memory it is offered from"}}, "required": ["can"]}
+      },
+      "description": "absent when this router has no ad blocker lookout can show"
+    },
+    "feed": {
+      "type": "array",
+      "description": "new connections, oldest first: [ts, client ip (the MAC of a device that has IPv6 addresses only), destination, proto, port, bytes]",
+      "items": {
+        "type": "array",
+        "minItems": 6,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/ts"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        ]
+      }
+    },
+    "history": {
+      "type": "object",
+      "properties": {
+        "h1": {
+          "$ref": "#/$defs/series"
+        },
+        "d1": {
+          "$ref": "#/$defs/series"
+        },
+        "w1": {
+          "$ref": "#/$defs/series"
+        },
+        "m1": {
+          "$ref": "#/$defs/series"
+        },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "h1": {
+              "$ref": "#/$defs/total"
+            },
+            "d1": {
+              "$ref": "#/$defs/total"
+            },
+            "w1": {
+              "$ref": "#/$defs/total"
+            },
+            "m1": {
+              "$ref": "#/$defs/total"
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/total"
+          }
+        }
+      }
+    },
+    "days": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      }
+    },
+    "events": {
+      "type": "array",
+      "description": "[ts, mac or \"router\", kind, text], oldest first",
+      "items": {
+        "type": "array",
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/ts"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "sync": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "queued": {
+          "$ref": "#/$defs/count"
+        },
+        "last_ok": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "err": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sinks": {
+          "type": "array",
+          "description": "phase 11 sinks (plan 17.5); the mock already sends them"
+        }
+      },
+      "description": "v1 shape for now (plan 17.5 sinks[] comes with phase 8)"
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "new",
+            "in_progress",
+            "complete",
+            null
+          ]
+        },
+        "topology": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap",
+            "unknown"
+          ]
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "full",
+            "standard",
+            "light"
+          ]
+        }
+      }
+    },
+    "health": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Finding identifier; dns_silent means the resolver is processing queries without new query-log records."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "since": {
+            "$ref": "#/$defs/ts"
+          },
+          "text": {
+            "type": "string"
+          },
+          "fix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "description": "free-form until phase 7"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "text"
+        ]
+      },
+      "description": "regressions since setup; drives the dashboard banner (plan 16.8)"
+    },
+    "vendor": {
+      "type": "object",
+      "description": "free-form per profile; empty on generic"
+    },
+    "features": {
+      "type": "object",
+      "description": "Settings switches as in effect (api.lua op=features changes them)",
+      "properties": {
+        "per_device_domains": {
+          "type": "boolean"
+        }
+      }
+    },
+    "app_bytes": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/bytes"
+          }
+        ]
+      },
+      "description": "[[app, bytes]] today, biggest first, from per-connection byte deltas; present only while caps.flow_bytes.ok (coverage measured at 90 % or more)"
+    },
+    "uplink": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/uplink"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "lookouts": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/lookout"
+      },
+      "description": "the other lookouts found on this network's LAN segments (a router and its access points each run one): the main router of an access point first, the ones not heard for 10 minutes last, then by name. Empty when none was found; absent when finding them is switched off (option discovery '0')"
+    },
+    "lookouts_more": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64,
+      "description": "how many more lookouts answered in the last 10 minutes than the list holds (16); absent when none"
+    },
+    "lookouts_unlisted": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/lookout_unlisted"
+      },
+      "description": "the latest of the lookouts counted in lookouts_more (at most 8, the most recent first): they answered but found no place in a full list. The owner can confirm one (op=peer_confirm), and a confirmed box takes the place of one that is not. Absent when none"
+    },
+    "lookouts_missing": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/lookout_missing"
+      },
+      "description": "the boxes the owner confirmed that are not in lookouts (this collector has not heard them for 10 minutes of its own running time and does not list them), by name. The dashboard shows them muted with Remove (op=peer_confirm on false). Absent when none"
+    },
+    "vpn": {
+      "$ref": "#/$defs/vpn"
+    },
+    "feeding": {
+      "type": "object",
+      "description": "this access point shares its devices with its main router (lookout's feed: op=feed_pair here, op=ap_pair there); absent when it does not",
+      "required": [
+        "paired"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "paired": {
+          "const": true
+        },
+        "router": {
+          "type": "string",
+          "description": "the address that last read its devices"
+        },
+        "last": {
+          "$ref": "#/$defs/ts",
+          "description": "when that was"
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 25,
+      "items": {
+        "$ref": "#/$defs/node"
+      },
+      "description": "the boxes that make up this network (lib/lookout/nodes.lua): this one first (self), then the other lookouts the owner confirmed, then the access points the owner named in Settings › Access points. The devices of the others (by MAC, or by address for one known only by its address) are left out of devices and offline. Absent when there are none of those, and in replay and one-shot runs"
+    },
+    "roaming": {
+      "type": "object",
+      "description": "today's moves of Wi-Fi devices between this box (\"self\") and the access points that share their devices (lib/lookout/roaming.lua): since (local midnight on the router), moves (all devices), nodes (moves in and out of each, \"self\" first), top (the devices that moved most today, at least 3 moves, at most 5: between = the two nodes it moved between most, similar = its signal was within 6 dB on both sides of most moves). Present only while an access point shares its devices",
+      "required": [
+        "since",
+        "moves",
+        "nodes",
+        "top"
+      ],
+      "properties": {
+        "since": {
+          "$ref": "#/$defs/ts"
+        },
+        "moves": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nodes": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "moves_in",
+              "moves_out"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "moves_in": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "moves_out": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "top": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": [
+              "mac",
+              "moves",
+              "between"
+            ],
+            "properties": {
+              "mac": {
+                "$ref": "#/$defs/mac"
+              },
+              "moves": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "between": {
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "similar": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "lookout": {
+      "type": "object",
+      "description": "another lookout on the LAN, as it described itself in answer to a question sent to its own address. Each field was checked for type, length and alphabet by this node; url was built by this node. Nothing here is trusted: it is a list of links, not a source of data",
+      "required": [
+        "id",
+        "name",
+        "mode",
+        "url",
+        "last_seen",
+        "found"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16,32}$",
+          "description": "that node's own random id (its <data dir>/node-id); stable across restarts and upgrades, not a secret"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "its host name; no control characters, no < > \" ` or backslash, no character that cannot be seen or that reorders the line"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^http://(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2}):[1-9][0-9]{0,4}/[A-Za-z0-9._~/-]*$",
+          "description": "its dashboard: the private IPv4 address its answer came from (always inside one of this node's LAN segments, each number written without leading zeros), the port and path it gave. Each node keeps its own sign-in"
+        },
+        "same_id": {
+          "type": "boolean",
+          "const": true,
+          "description": "present when another listed address gives the same id: one of them may be a device repeating the other's id, or the node moved. All are listed until the others are forgotten; nothing tells which is real"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "const": true,
+          "description": "present when the owner confirmed this id at this address, with this port and path (op=peer_confirm; kept in <data dir>/peers.json). The same id from another address is not confirmed; one that answers at this address with another port or path is no longer confirmed, and one not heard for 30 days is removed"
+        },
+        "confirmed_addr": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})$",
+          "description": "present when this id is confirmed at another address: that address. Confirming this entry moves the confirmation only when the request names it (op=peer_confirm replace)"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/ts",
+          "description": "when it last answered; one not heard for a day is dropped"
+        },
+        "found": {
+          "type": "string",
+          "enum": [
+            "gateway",
+            "lan"
+          ],
+          "description": "gateway: it is this access point's main router; lan: it answered on a LAN segment"
+        }
+      }
+    },
+    "lookout_missing": {
+      "type": "object",
+      "description": "a box the owner confirmed that is not in the list: what <data dir>/peers.json keeps of it",
+      "required": [
+        "id",
+        "url"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16,32}$",
+          "description": "that node's own random id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "its host name when it was confirmed or last heard (checked as a listed one's)"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^http://(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2}):[1-9][0-9]{0,4}/[A-Za-z0-9._~/-]*$",
+          "description": "the address, port and path it was confirmed at"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/ts",
+          "description": "when it was last heard, to within a day (absent when that was before the clock was set)"
+        }
+      }
+    },
+    "lookout_unlisted": {
+      "type": "object",
+      "description": "a lookout that answered but found no place in a full list: as a listed one, without found, same_id or confirmed",
+      "required": [
+        "id",
+        "name",
+        "mode",
+        "url",
+        "last_seen"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16,32}$",
+          "description": "that node's own random id (its <data dir>/node-id); stable across restarts and upgrades, not a secret"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "its host name; no control characters, no < > \" ` or backslash, no character that cannot be seen or that reorders the line"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^http://(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2}):[1-9][0-9]{0,4}/[A-Za-z0-9._~/-]*$",
+          "description": "its dashboard: the private IPv4 address its answer came from (always inside one of this node's LAN segments, each number written without leading zeros), the port and path it gave. Each node keeps its own sign-in"
+        },
+        "confirmed_addr": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})$",
+          "description": "present when this id is confirmed at another address: that address. Confirming this entry moves the confirmation only when the request names it (op=peer_confirm replace)"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/ts",
+          "description": "when it last answered (in the last 10 minutes)"
+        }
+      }
+    },
+    "cap": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "src": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "machine-readable reason when ok is false"
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "description": "one feature: does it have data on this router, from which probe, and why not"
+    },
+    "mac": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+    },
+    "band": {
+      "type": "string",
+      "enum": [
+        "2.4",
+        "5",
+        "6"
+      ]
+    },
+    "ts": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix seconds, UTC"
+    },
+    "count_pair": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "minItems": 2
+      },
+      "description": "[name, count] tuples"
+    },
+    "series": {
+      "type": "object",
+      "properties": {
+        "d": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "down, Mbps"
+        },
+        "u": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "up, Mbps"
+        },
+        "w": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Wi-Fi, Mbps"
+        },
+        "c": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "devices online"
+        }
+      },
+      "description": "one history series; same layout as v1 hist.<range>"
+    },
+    "total": {
+      "type": "object",
+      "properties": {
+        "rx_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tx_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wifi_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "span_s": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "rx_bytes",
+        "tx_bytes",
+        "wifi_bytes",
+        "span_s"
+      ]
+    },
+    "mdns": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "category": { "type": "integer", "minimum": 1, "maximum": 99 },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "maker": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "services": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "using": {
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 4
+          },
+          "description": "[app, connections, last_seen ts, 0]"
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "type": "array"
+          },
+          "description": "[site, connections, ...]"
+        },
+        "ips": {
+          "$ref": "#/$defs/count"
+        },
+        "p2p": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "[port, peers]"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cast": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "castto": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rates": {
+          "type": "array",
+          "description": "[[name, kind, down_bps, up_bps]] from the last connection scan, biggest first, at most 12; present only while caps.flow_bytes.ok. kind is app, site, or ip (name empty for unnamed IPs)",
+          "items": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "site",
+                  "ip"
+                ]
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          }
+        },
+        "media": {
+          "type": "array",
+          "description": "recognized apps with an open connection to their dedicated media/download CDN (e.g. nflxvideo.net, googlevideo.com)",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fresh": {
+          "type": "array",
+          "description": "[[name, kind]] apps or sites that opened new connections in the last 2 minutes and are still open",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "site"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "data",
+            "run"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "tier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "flash",
+            "ram",
+            "usb",
+            "other",
+            null
+          ]
+        },
+        "total_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "used_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "free_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "flash",
+            "usb",
+            "ram",
+            null
+          ],
+          "description": "role data only: the storage mode (store.lua)"
+        },
+        "fallback": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "role data, mode usb: the stick is missing and history is kept in RAM"
+        }
+      },
+      "required": [
+        "role",
+        "path"
+      ]
+    },
+    "segment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "ifname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "lan",
+            "guest",
+            "iot",
+            "vpn",
+            "uplink",
+            "other"
+          ]
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cidr4": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefixes6": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "listed": {
+          "const": true,
+          "description": "devices on this network are listed: a router on stock firmware that reads every network it serves (absent otherwise)"
+        }
+      },
+      "required": [
+        "id",
+        "role"
+      ]
+    },
+    "bss": {
+      "type": "object",
+      "properties": {
+        "ifname": {
+          "type": "string"
+        },
+        "ssid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bssid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/mac"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "segment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hidden": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ifname"
+      ]
+    },
+    "radio": {
+      "type": "object",
+      "properties": {
+        "mesh": {
+          "type": "boolean",
+          "description": "An active 802.11s interface shares this radio."
+        },
+        "id": {
+          "type": "string"
+        },
+        "phy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "band": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/band"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "channel": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "freq_mhz": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "width_mhz": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "widths_mhz": {
+          "type": "array",
+          "description": "Channel widths supported by this radio's hardware (omitted when unknown).",
+          "items": {
+            "enum": [
+              20,
+              40,
+              80,
+              160,
+              320
+            ]
+          }
+        },
+        "txpower_dbm": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "noise_dbm": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "standard": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wifi_tx_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "bss": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bss"
+          }
+        },
+        "node": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$",
+          "description": "the access point (nodes[].id) this radio belongs to; absent: this box. Its id is then \"<node>:<phy>\""
+        },
+        "busy_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100,
+          "description": "how busy the channel is, when the access point reports it"
+        }
+      },
+      "required": [
+        "id",
+        "bss"
+      ]
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "wifi",
+            "wired",
+            "unknown"
+          ]
+        },
+        "radio": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ifname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "band": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/band"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "channel": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "signal_dbm": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "noise_dbm": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tx_rate_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "rx_rate_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "retry_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "inactive_ms": {
+          "$ref": "#/$defs/bytes"
+        },
+        "connected_s": {
+          "$ref": "#/$defs/count"
+        },
+        "standard": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "wired: the bridge port the device sits behind (hosts_fdb)"
+        },
+        "speed_mbps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "via": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "uplink",
+            null
+          ],
+          "description": "access point: uplink = the device is behind the port that leads to the main router, so it is not connected to this box"
+        },
+        "node": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$",
+          "description": "the access point (nodes[].ap_id or id) the device is on: by Wi-Fi, or wired behind one of its ports (a feeder's ports[].macs; port then names that port); absent: this box"
+        },
+        "age_s": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "how old that access point's answer is"
+        },
+        "held": {
+          "const": true,
+          "description": "its access point does not answer or no longer lets lookout read it: the last link, no signal, rates or retries (\"link unknown\"), kept up to 30 min while the device has an address here"
+        }
+      }
+    },
+    "device_type": {
+      "enum": ["pc", "laptop", "phone", "tablet", "tv", "light", "camera", "speaker", "plug", "climate", "console", "printer", "server", "gw", "iot", "wearable", "vacuum", "appliance", "media", "hub", "sensor", "lock", "network", "storage", "board", "vehicle", "energy", "audio", "reader"]
+    },
+    "device": {
+      "type": "object",
+      "properties": {
+        "device_type": { "$ref": "#/$defs/device_type" },
+        "mac": {
+          "$ref": "#/$defs/mac"
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ip6": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "segment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_seen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "link": {
+          "$ref": "#/$defs/link"
+        },
+        "down_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "up_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "rate_src": {
+          "enum": [
+            "station",
+            "ap",
+            "port",
+            "flows",
+            "nlbwmon",
+            null
+          ]
+        },
+        "spark_down_mbps": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "act": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "sig_hist": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "dns": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "domains": {
+              "$ref": "#/$defs/count_pair"
+            },
+            "apps": {
+              "$ref": "#/$defs/count_pair"
+            },
+            "blocked_today": {
+              "$ref": "#/$defs/count"
+            }
+          },
+          "description": "domains is absent when per-device site lists are off"
+        },
+        "flows": {
+          "type": "array",
+          "description": "open internet connections: [destination, proto, port, bytes, app or null]",
+          "items": {
+            "type": "array",
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          }
+        },
+        "using": {
+          "$ref": "#/$defs/using"
+        },
+        "mdns": {
+          "$ref": "#/$defs/mdns"
+        },
+        "app_bytes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/bytes"
+              }
+            ]
+          },
+          "description": "[[app, bytes]] today for this device, at most 10; present only while caps.flow_bytes.ok"
+        },
+        "roams": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "[ts, from, to, band, signal_dbm, signal_before_dbm]: moves between this box (\"self\") and the access points that share their devices (nodes[].id) in the last 24 h, oldest first, at most 50 (kept with hist.json). ts: when it associated with the new one; signal_dbm there, signal_before_dbm on the one it left",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/ts"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/band"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            ],
+            "maxItems": 6
+          }
+        },
+        "roams_today": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "with roams: its moves today (since local midnight on the router, by each move's own time), the same count roaming adds up; can be more than the moves kept"
+        },
+        "vpn": {
+          "$ref": "#/$defs/device_vpn"
+        },
+        "fwd": {
+          "$ref": "#/$defs/device_fwd"
+        },
+        "roam_sig": {
+          "type": "object",
+          "description": "with roams: its signal in 5-minute buckets over up to the last 24 h, one list per node it was on (nodes[].id, \"self\" first), oldest first, run-length coded: a negative number is a bucket's reading (dBm), a positive one that many buckets with no reading on that node. Every list covers len buckets; t is the start of the newest. Buckets no node has a reading in are not kept at the start",
+          "required": [
+            "step",
+            "t",
+            "len",
+            "nodes"
+          ],
+          "properties": {
+            "step": {
+              "const": 300
+            },
+            "t": {
+              "$ref": "#/$defs/ts"
+            },
+            "len": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 288
+            },
+            "nodes": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "v"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "v": {
+                    "type": "array",
+                    "maxItems": 288,
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -120,
+                          "maximum": -1
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 288
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "mac",
+        "link"
+      ]
+    },
+    "offline": {
+      "type": "object",
+      "properties": {
+        "device_type": { "$ref": "#/$defs/device_type" },
+        "mac": {
+          "$ref": "#/$defs/mac"
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/ts"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "mdns": {
+          "$ref": "#/$defs/mdns"
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "segment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "lan.segments[].id of the network it was last seen on; only on a router that reads every network it serves"
+        },
+        "roams": {
+          "$ref": "#/$defs/device/properties/roams"
+        },
+        "roams_today": {
+          "$ref": "#/$defs/device/properties/roams_today"
+        },
+        "vpn": {
+          "$ref": "#/$defs/device_vpn"
+        },
+        "fwd": {
+          "$ref": "#/$defs/device_fwd"
+        },
+        "roam_sig": {
+          "$ref": "#/$defs/device/properties/roam_sig"
+        },
+        "left_at": {
+          "$ref": "#/$defs/ts",
+          "description": "when it left Wi-Fi, from an access point's live feed (exact; for out_of_range the last time the access point heard it). Absent: not known"
+        },
+        "left_why": {
+          "enum": [
+            "left",
+            "out_of_range"
+          ],
+          "description": "with left_at, when the access point said: left (the device ended the connection), out_of_range (the access point stopped hearing it)"
+        }
+      },
+      "required": [
+        "mac"
+      ],
+      "anyOf": [
+        { "required": ["last_seen"] },
+        { "required": ["private"], "properties": { "private": { "const": true } } }
+      ]
+    },
+    "vpn": {
+      "type": "object",
+      "description": "the VPN connections single devices can be sent through (vpn.lua V:doc): present only while caps.vpn.ok; conns is empty until one is added",
+      "required": [
+        "max",
+        "conns"
+      ],
+      "properties": {
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "how many connections this router can have (4: one packet-mark slot each)"
+        },
+        "other": {
+          "const": true,
+          "description": "another tool on this router also chooses connections for devices (an enabled policy-routing service or another tool's fwmark rules); absent: none found"
+        },
+        "conns": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/vpn_conn"
+          }
+        }
+      }
+    },
+    "vpn_conn": {
+      "type": "object",
+      "description": "one connection (a config vpn 'c<N>' section) and its health",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "owned",
+        "state",
+        "down",
+        "dns",
+        "dns4",
+        "devices"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^c[1-4]$",
+          "description": "its slot: what devices[].vpn.via and the write calls name"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "wireguard",
+            "tunnel",
+            "exit"
+          ],
+          "description": "wireguard (lookout's, or a WireGuard interface set up outside it: handshake and bytes); tunnel: another kind of tunnel set up outside lookout (an OpenVPN client's tun device: bytes from its counters, no handshake); exit: a Tailscale exit node (server: its name; no handshake or bytes)"
+        },
+        "owned": {
+          "type": "boolean",
+          "description": "lookout made it (its network and firewall sections); false: set up outside lookout (a tunnel, or a Tailscale exit node), which lookout only routes devices through and never changes"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "false when turned off by the owner (kept in settings with its devices, routing paused); absent or true: enabled"
+        },
+        "dev": {
+          "type": "string",
+          "description": "set up outside lookout: the device it uses (tun0, wg0, tailscale0)"
+        },
+        "why": {
+          "enum": ["ts_off", "other_exit", "not_set"],
+          "description": "an exit node whose state is down: ts_off (Tailscale isn't running on the router, or tailscale0 is gone), other_exit (Tailscale uses another exit node), not_set (none)"
+        },
+        "state": {
+          "enum": [
+            "up",
+            "connecting",
+            "down",
+            "stalled",
+            "missing",
+            "needs_firewall",
+            "off"
+          ],
+          "description": "up; connecting: never answered (saved without a handshake); down: its interface is missing or not up (a tunnel set up outside lookout: also its operstate; an exit node: also not set in Tailscale, or Tailscale not running: why); stalled: up but no handshake for 3 minutes while it sends (an exit node: offline in its Tailscale network); missing: WireGuard is no longer installed (a firmware upgrade); needs_firewall: the firewall does not let the home network out through it; off: turned off by the owner"
+        },
+        "since": {
+          "$ref": "#/$defs/ts",
+          "description": "when it entered this state (as lookoutd saw it)"
+        },
+        "handshake": {
+          "$ref": "#/$defs/ts",
+          "description": "WireGuard: the last handshake; absent: none yet"
+        },
+        "rx_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "WireGuard, or a tunnel's device counters: received since the interface came up"
+        },
+        "tx_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "server": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the server's host name or address (shown on the page)"
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "this router's address inside the tunnel"
+        },
+        "down": {
+          "enum": [
+            "block",
+            "direct"
+          ],
+          "description": "what its devices do while it is not up: block (no internet) or direct (the normal connection); a device may have its own"
+        },
+        "dns": {
+          "type": "boolean",
+          "description": "its devices' lookups go to dns4 through the tunnel (a device may have its own)"
+        },
+        "dns4": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "string"
+          },
+          "description": "its DNS addresses (IPv4), from the configuration"
+        },
+        "has_key": {
+          "const": true,
+          "description": "a private key is stored (never the key itself)"
+        },
+        "devices": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "how many devices are assigned to it (online or not)"
+        }
+      }
+    },
+    "device_fwd": {
+      "type": "array",
+      "description": "the router's port forwards that reach this device (lib/lookout/portfwd.lua): the owner's (/etc/config/firewall redirects from a WAN zone) first, then the ports apps opened by themselves (upnp: miniupnpd's lease file). Only while a VPN connection exists, absent when none; at most 8. A device on the VPN can't be reached by any of them",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "proto"
+        ],
+        "properties": {
+          "proto": {
+            "enum": [
+              "tcp",
+              "udp",
+              "both"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "the port on the internet side (src_dport); absent: every port"
+          },
+          "last": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 65535,
+            "description": "a range's last port (port-last)"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "the forward's name, or the app's description of its port"
+          },
+          "upnp": {
+            "const": true,
+            "description": "an app on the device opened it by itself (UPnP, NAT-PMP, PCP)"
+          }
+        }
+      }
+    },
+    "device_vpn": {
+      "type": "object",
+      "description": "the device is sent through a VPN connection (only on assigned devices): via (vpn.conns[].id), its own choices (absent: the connection's), and what is true now: on (through the VPN), blocked (the connection is not up and the device has no internet), direct (not up, so it uses the normal connection)",
+      "required": [
+        "via",
+        "state"
+      ],
+      "properties": {
+        "via": {
+          "type": "string",
+          "pattern": "^c[1-4]$"
+        },
+        "down": {
+          "enum": [
+            "block",
+            "direct"
+          ]
+        },
+        "dns": {
+          "type": "boolean",
+          "description": "true: lookups through the VPN; false: through this router"
+        },
+        "state": {
+          "enum": [
+            "on",
+            "blocked",
+            "direct"
+          ]
+        }
+      }
+    },
+    "bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "bytes, or bits/s for *_bps; unknown = null/absent"
+    },
+    "count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "wan": {
+      "type": "object",
+      "properties": {
+        "ifname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "l3_ifname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phys_ifname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "proto": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "up": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "since": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ip6": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix6": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isp": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "down_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "up_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "today_rx_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "today_tx_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "spark_down_mbps": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "latency_ms": {
+          "type": "object",
+          "properties": {
+            "cloudflare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "google": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "isp": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "netifd interface name (wans[] only)"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "pppoe | dhcp | static | vlan | mobile | usb | wifi | tunnel | dhcpv6 | <proto> (net_ubus)"
+        },
+        "gateway": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metric": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "primary": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "home_cc": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "home country (ISO 3166 alpha-2): cfg.home_cc, else the registry country of the WAN's public address (geo.bin); null when unknown"
+        }
+      }
+    },
+    "uplink": {
+      "type": "object",
+      "description": "access point only (setup.topology = ap): the link to the main router. wan then holds what passed through this access point, counted here.",
+      "properties": {
+        "ifname": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the bridge port that leads to the main router (found from its MAC in the bridge's table, or named in the settings); null until known"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["bridge"],
+          "description": "bridge: a modem in bridge mode (no route out; the internet line passes through to another router). ifname is its internet-side port and wan counts the whole home's internet traffic there; no internet pings (latency_ms null). Absent on an access point"
+        },
+        "counted": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "port",
+            "wifi",
+            null
+          ],
+          "description": "where wan's bytes are counted: the uplink port, or (port unknown) the Wi-Fi interfaces, which leaves out wired devices"
+        },
+        "bridge": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the LAN bridge holding the default route"
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "this access point's own address"
+        },
+        "gateway_ip4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the main router"
+        },
+        "gateway_mac": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/mac"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latency_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "ping to the main router (also wan.latency_ms.isp)"
+        },
+        "shared": {
+          "type": "boolean",
+          "description": "true when the uplink port is this box's only wired interface (no per-port switch): its own cabled devices are behind it too, so via: uplink then means \"on a cable here or on the main router\""
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "description": "one box of this network: a router or an access point. One source each; a confirmed lookout wins over an access point the owner named at the same MAC or address (it then carries that name and ap_id)",
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "source",
+        "state"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(self|[0-9a-f]{8}|[0-9a-f]{16,32})$",
+          "description": "self for this box; a lookout's node id; else the access point's entry (ap_id)"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "the owner's name for it; else the lookout's host name; for self the host name, else the model"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mac": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$",
+          "description": "its MAC: the one the owner named it by, else the one at its address in the neighbour table"
+        },
+        "ip4": {
+          "type": "string",
+          "description": "the address it answers at now (re-read from the leases and the neighbour table each round); absent while none is known"
+        },
+        "self": {
+          "const": true,
+          "description": "this box"
+        },
+        "ssh": {
+          "type": "boolean",
+          "description": "the self entry only: this router has an SSH client, so it can read the access points over a private link (aplink.lua); absent or false: over plain HTTP only"
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "ssh",
+            "http"
+          ],
+          "description": "source ubus or feed: how its device list travels. ssh: a private link, the box's key checked (aplink.lua); http: plain HTTP, readable by other devices on the network (set up before the private link, or a router without an SSH client)"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "self",
+            "lookout",
+            "ubus",
+            "manual",
+            "feed"
+          ],
+          "description": "where it comes from: this box, another lookout's answer, the owner naming it (manual: pinged; ubus: pinged and set up to share which devices are on it over its ubus API; feed: pinged, and lookout runs on it as a feeder that shares its devices)"
+        },
+        "ap_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$",
+          "description": "its entry in Settings › Access points (op=ap_rename and op=ap_remove take it); absent for a lookout the owner did not name"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "down",
+            "unknown",
+            "stale",
+            "auth",
+            "unsupported",
+            "https_only",
+            "moved",
+            "invalid",
+            "setup",
+            "old",
+            "newer",
+            "wrong_key",
+            "no_ssh"
+          ],
+          "description": "ok: it answered; down: no answer twice in a row (or no address for 30 s, or a lookout not heard for 10 minutes); unknown: not asked yet. source ubus, from its last poll: stale (pings answered but its device list is over 3 min old, or a missed poll whose last list is kept, or why helper / not_asked), setup (its sign-in refused before it ever answered: the setup command has not been run on it), auth (its sign-in refused after it had answered: gone, often after a firmware upgrade), unsupported (no ubus API or Wi-Fi list on its admin page), https_only (its admin page answers over HTTPS only), moved (another device answers at its address), invalid (an answer that could not be read). old (via lookout: its lookout does not share devices yet, or answers a newer document version: update lookout on it); newer (via lookout: it answers a document version newer than this router knows: update lookout on this router). transport ssh: wrong_key (a different key answered at its address than the one it proved at setup, or the proof at setup failed: a box reset or replaced, or another device in its place), no_ssh (this router has no SSH client any more)"
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "no_answer",
+            "no_address",
+            "helper",
+            "not_asked"
+          ],
+          "description": "with down: what is missing. source ubus with stale: helper (this router could not ask it this time; its last list is kept), not_asked (not asked for 5 min: no address, or idle polling off while nobody looks)"
+        },
+        "last_ok": {
+          "$ref": "#/$defs/ts",
+          "description": "its last answer"
+        },
+        "latency_ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "its last answer's round trip"
+        },
+        "last_poll": {
+          "$ref": "#/$defs/ts",
+          "description": "source ubus or feed: its last poll, good or not"
+        },
+        "checked": {
+          "$ref": "#/$defs/ts",
+          "description": "source ubus or feed: when the poll the last op=ap_check asked for began; that answer is in once checked >= the check's asked"
+        },
+        "live": {
+          "enum": [
+            "on",
+            "off",
+            "needs_permission"
+          ],
+          "description": "source ubus: its live join/leave feed. on: joins and leaves arrive as they happen; off: not connected (yet), polling only; needs_permission: its sign-in was set up before the feed and lacks the permission (run the setup command again)"
+        },
+        "uptime_s": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: its uptime"
+        },
+        "load1": {
+          "type": "number",
+          "minimum": 0
+        },
+        "mem_total_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mem_avail_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "flash_avail_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: free writable storage, in KB"
+        },
+        "flash_total_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: writable storage, in KB"
+        },
+        "firmware": {
+          "type": "string",
+          "description": "source ubus or feed: what its firmware calls itself"
+        },
+        "flash_total_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: the size of its writable storage (KB)"
+        },
+        "flash_avail_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: its free writable storage (KB): whether lookout fits on it"
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$",
+          "description": "source ubus or feed: its OpenWrt target, e.g. ath79/generic"
+        },
+        "rootfs_type": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]+$",
+          "description": "source ubus or feed: its root filesystem, e.g. squashfs"
+        },
+        "os_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.-]+$",
+          "description": "source ubus or feed: its OpenWrt version, e.g. 25.12.6"
+        },
+        "stations": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: the Wi-Fi devices on it now"
+        },
+        "radios": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: how many radios it has"
+        },
+        "uplink": {
+          "type": "object",
+          "description": "a repeater's Wi-Fi link: a WDS station of that node",
+          "properties": {
+            "node": {
+              "type": "string"
+            },
+            "band": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/band"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "signal_dbm": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "node"
+          ]
+        },
+        "parent": {
+          "type": "object",
+          "description": "a box plugged into another one: the access point (nodes[].ap_id or id) that lists one of its MACs behind a wired port, the nearest one when several do, only boxes whose list is current (nodes.chain). The real parent at any depth; the page draws at most three levels. Absent: under this box",
+          "required": [
+            "node",
+            "port"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "node": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{8}|[0-9a-f]{16,32})$"
+            },
+            "port": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 15
+            }
+          }
+        },
+        "via": {
+          "type": "string",
+          "enum": [
+            "ping",
+            "ubus",
+            "lookout"
+          ],
+          "description": "how its devices are learned: ping (none: it is only pinged), ubus (its admin page's ubus API), lookout (lookout runs on it as a feeder). Absent for self"
+        },
+        "ports": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "via lookout, or source ubus over SSH (transport ssh): its wired bridge ports",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "up",
+              "n",
+              "macs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 15
+              },
+              "up": {
+                "type": "boolean",
+                "description": "the link is up"
+              },
+              "speed_mbps": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "the link's speed, while it is up"
+              },
+              "uplink": {
+                "const": true,
+                "description": "the port that leads to the main router (it lists no devices). A box on Wi-Fi to the main router has none; one that did not find the way lists no MACs on any port (counts only)"
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many devices the bridge has behind it"
+              },
+              "macs": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+                },
+                "description": "the devices behind it (at most 64)"
+              }
+            }
+          }
+        },
+        "macs": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+          },
+          "description": "its other MACs (a port, a radio) this router saw, left out of devices and offline: a BSSID or a MAC it reports as its own, or one next to its named MAC with its address, its host name or no IPv4 address (nodes.sibling)"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
