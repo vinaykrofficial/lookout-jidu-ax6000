@@ -160,4 +160,6 @@ T.test("detect_wan and isp_wan prefer underlying physical WAN over WireGuard tun
   T.eq(isp_w.id, "wan")
   T.eq(isp_w.ip4, "100.64.0.10")
   T.eq(topo.wans[1].id, "wg0", "topo.wans keeps full metric order")
+  T.eq(NU.is_vpn_wan({ id = "ProtonVPN", proto = "none", ifname = "proton0" }), true)
+  T.same(NU.parse_ethtool("NIC statistics:\n     RxByte: 100\n     TxByte: 200\n"), { rx = 100, tx = 200 })
 end)
