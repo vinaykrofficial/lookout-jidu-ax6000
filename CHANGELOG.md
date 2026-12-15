@@ -2,6 +2,24 @@
 
 Release notes for archived versions older than the 2 latest releases. Archived APK installers are available on the [apk-archive](https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/tag/apk-archive) release.
 
+## v1.0.8 (2026-12-10)
+
+﻿## Lookout JIDU v1.0.8 (Router IPK + Android APK)
+
+### What's New
+- **App & Service Brand Logos**: Added icons across **Top Apps** (**By App** and **By Device**), Device Detail **Using Now** chips, and the Device Detail **Apps** tab (`127` bundled app icons including `Google`, `YouTube`, `GitHub`, `Microsoft`, `WhatsApp`, `Blinkit`, `Instagram`, and monogram fallbacks).
+- **Formatted Recent Sites Pills**: Replaced raw `["site", count]` arrays under **Using Now â†’ Recent sites** with clean domain pills showing connection counts.
+- **Per-Device Apps & Domains History Fix**: Seeded per-device DNS/app counters (`dns.seed_query`) in `collector.lua` across collector restarts without double-counting daily totals, and added live open-flow fallbacks in Device Detail **Apps** / **Domains** tabs when historical records are empty.
+- **Official Stable OpenWrt `.ipk` Package**: Added side-by-side architecture-independent `.ipk` package (`lookout-jidu_1.0.8_all.ipk`) for official stable OpenWrt releases (`opkg` on `21.02` / `22.03` / `23.05` / `24.10`).
+
+### Verification & Checksums
+- **Android APK (`lookout-jidu-v1.0.8.apk`):** `1,692,911` bytes (`1.61 MB`, `versionCode 9`, `minSdk 26`, `targetSdk 36`, APK Signature Scheme v2)
+  - SHA-256: `79FBD098C5F2DAA3BF1BAF229C5E6FB35B7219D07B6271A2F5564A60F0816A9C`
+- **OpenWrt IPK (`lookout-jidu_1.0.8_all.ipk`):** `2,288,721` bytes (`2.18 MB`, `Architecture: all`, `Depends: lua, luci-lib-jsonc, luci-lib-nixio, iw, tcpdump`)
+  - SHA-256: `8E117BB91B526AC966DD138594F726C84C6646F89968E328A37E0B04F70C31C1`
+
+---
+
 ## v1.0.7 (2026-12-10)
 
 ## Lookout JIDU v1.0.7 (Android App)
