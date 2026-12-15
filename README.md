@@ -102,7 +102,7 @@ Works on all official stable OpenWrt releases (`21.02` / `22.03` / `23.05` / `24
 ```sh
 ssh root@192.168.1.1   # or 192.168.2.1 on Jidu AX6000
 opkg update
-wget -O /tmp/lookout-jidu.ipk https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest/download/lookout-jidu_1.1.0_all.ipk
+wget -O /tmp/lookout-jidu.ipk https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/latest/download/lookout-jidu_1.1.1_all.ipk
 opkg install /tmp/lookout-jidu.ipk
 rm -f /tmp/lookout-jidu.ipk
 ```
