@@ -32,7 +32,18 @@ data class LookoutState(
   val dnsUpstreamEditable: Boolean = false,
   val perDeviceDomains: Boolean = true,
   val isApMode: Boolean = false,
-)
+) {
+  fun activeAdEngine(): String {
+    if (adguard.installed && adguard.inUse) return "adguard"
+    if (adblockLean.installed && adblockLean.inUse) return "adblock-lean-plus"
+    val ablActive = adblockLean.installed && (adblockLean.active || adblockLean.engineRunning || adblockLean.paused || adblockLean.busy)
+    if (adguard.installed && adguard.running && (adguard.dnsPort == 53 || !ablActive)) return "adguard"
+    if (ablActive) return "adblock-lean-plus"
+    if (adblockLean.installed && !(adguard.installed && adguard.running)) return "adblock-lean-plus"
+    if (adguard.installed) return "adguard"
+    return "hosts"
+  }
+}
 
 data class HealthWarning(
   val id: String,
@@ -271,6 +282,7 @@ data class AdblockState(
 
 data class AdguardState(
   val installed: Boolean,
+  val inUse: Boolean = false,
   val running: Boolean,
   val enabled: Boolean,
   val webPort: Int,
@@ -315,6 +327,7 @@ data class AdblockLeanUpstream(
 
 data class AdblockLeanState(
   val installed: Boolean = false,
+  val inUse: Boolean = false,
   val version: String = "",
   val blockset: String = "01",
   val state: String = "stopped",
@@ -350,9 +363,11 @@ data class AdblockLeanState(
   val statsAvailable: Boolean = false,
   val today: Int? = null,
   val total: Int? = null,
+  val allowed: Int? = null,
   val cached: Int? = null,
   val fwd: Int? = null,
   val localUs: Int? = null,
+  val upstreamMs: Int? = null,
   val top: List<NamedCount> = emptyList(),
   val topClients: List<NamedCount> = emptyList(),
   val upstreams: List<AdblockLeanUpstream> = emptyList(),

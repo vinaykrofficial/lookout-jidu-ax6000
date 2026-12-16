@@ -487,6 +487,38 @@ function M.build(L, x)
     L._ver = (sys.readf((cfg.base or "") .. "/VERSION") or ""):match("^%s*(%d+%.%d+%.%d+)") or false
   end
   local health = require("lookout.health").items({ data_free = sd.free, t = math.floor(t), dns_status = ds })
+  local abl, ag = L.adblock_lean, L.adguard
+  local active_eng = AB.active_engine(L, st)
+  if type(abl) == "table" then abl.in_use = (active_eng == "adblock-lean-plus") end
+  if type(ag) == "table" then ag.in_use = (active_eng == "adguard") end
+  local ab_doc
+  if active_eng == "adblock-lean-plus" and type(abl) == "table" then
+    ab_doc = {
+      on = abl.active == true, managed = true, count = abl.entries or 0,
+      updated = abl.updated or st.updated, busy = abl.busy == true, msg = st.msg,
+      allow = abl.allow or {}, blocked_today = abl.today or AB.ab.today,
+      top = (type(abl.top) == "table" and #abl.top > 0) and abl.top or AB.ab.top,
+      link = st.link, engine = "adblock-lean-plus",
+      lists = st.lists, extra_list = st.extra_list, rss_bytes = st.rss_bytes, adguard = AB.ab.adguard,
+    }
+  elseif active_eng == "adguard" and type(ag) == "table" then
+    ab_doc = {
+      on = ag.running == true and ag.protection == true, managed = st.managed,
+      count = ag.filters_count or st.count, updated = AB.ab.updated or st.updated,
+      busy = st.busy, msg = st.msg, allow = st.allow,
+      blocked_today = ag.today or AB.ab.today,
+      top = (type(ag.top) == "table" and #ag.top > 0) and ag.top or AB.ab.top,
+      link = st.link, engine = "adguard",
+      lists = st.lists, extra_list = st.extra_list, rss_bytes = st.rss_bytes, adguard = AB.ab.adguard,
+    }
+  else
+    ab_doc = {
+      on = st.on, managed = st.managed, count = st.count, updated = AB.ab.updated or st.updated,
+      busy = st.busy, msg = st.msg, allow = st.allow, blocked_today = AB.ab.today, top = AB.ab.top,
+      link = st.link, engine = active_eng or st.engine,
+      lists = st.lists, extra_list = st.extra_list, rss_bytes = st.rss_bytes, adguard = AB.ab.adguard,
+    }
+  end
   local doc = {
     schema = M.SCHEMA, version = (not sys.replay and L._ver) or nil, ts = floor(t), interval_s = x.interval_s,
     caps = L.caps,
@@ -496,20 +528,11 @@ function M.build(L, x)
     dns = { source = ds.source, logging = ds.logging, all_clients = ds.covers_all_clients,
             today = { queries = P.today.dns, cached = P.today.cached, forwarded = P.today.fwd, failed = P.today.fail, blocked = P.today.blocked },
             apps = x.apps },
-    adblock = { on = (L.adblock_lean and L.adblock_lean.installed) and AB.ab.on or st.on,
-                managed = (L.adblock_lean and L.adblock_lean.installed) and true or st.managed,
-                count = (L.adblock_lean and L.adblock_lean.installed) and AB.ab.count or st.count,
-                updated = AB.ab.updated or st.updated,
-                busy = (L.adblock_lean and L.adblock_lean.installed) and AB.ab.busy or st.busy,
-                msg = st.msg,
-                allow = (L.adblock_lean and L.adblock_lean.installed) and AB.ab.allow or st.allow,
-                blocked_today = AB.ab.today, top = AB.ab.top, link = st.link,
-                engine = (L.adblock_lean and L.adblock_lean.installed) and AB.ab.engine or st.engine,
-                lists = st.lists, extra_list = st.extra_list, rss_bytes = st.rss_bytes, adguard = AB.ab.adguard },
+    adblock = ab_doc,
     feed = ct.feed,
     history = x.hist or { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1, totals = tot },
-    adguard = L.adguard,
-    adblock_lean = L.adblock_lean,
+    adguard = ag,
+    adblock_lean = abl,
     days = Days.list(), events = P.events,
     sync = { on = ss.on, queued = ss.queued, last_ok = ss.last_ok, err = ss.err },
     setup = setup, health = health, vendor = vendor,

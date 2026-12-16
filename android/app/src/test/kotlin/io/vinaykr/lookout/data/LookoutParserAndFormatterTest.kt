@@ -542,8 +542,11 @@ class LookoutParserAndFormatterTest {
           "upd_schedule": "0 5 * * *",
           "today": 420,
           "total": 3500,
+          "allowed": 3080,
           "cached": 1200,
           "local_us": 180,
+          "upstream_ms": 42,
+          "in_use": true,
           "engine_rss_kb": 16384
         }
       }
@@ -552,6 +555,7 @@ class LookoutParserAndFormatterTest {
     val abl = state.adblockLean
     assertTrue(abl.installed)
     assertTrue(abl.active)
+    assertTrue(abl.inUse)
     assertEquals("2026.12.08", abl.version)
     assertEquals("abl-engine", abl.engine)
     assertEquals(1200000, abl.entries)
@@ -560,7 +564,41 @@ class LookoutParserAndFormatterTest {
     assertTrue(abl.encryptedDns)
     assertEquals("counts", abl.statsMode)
     assertEquals(420, abl.today)
+    assertEquals(3080, abl.allowed)
     assertEquals(180, abl.localUs)
+    assertEquals(42, abl.upstreamMs)
     assertEquals(16384, abl.engineRssKb)
+    assertEquals("adblock-lean-plus", state.activeAdEngine())
+  }
+
+  @Test
+  fun activeAdEnginePrefersInUseOrRunningAdGuardOverInstalledAbl() {
+    val agActiveJson = """
+      {
+        "schema": 2,
+        "ts": 1796800200,
+        "router": {"model": "JioRouter AX6000"},
+        "wan": {"ifname": "pppoe-wan", "ip4": "10.0.0.2"},
+        "devices": [],
+        "adguard": {"installed": true, "running": true, "in_use": true},
+        "adblock_lean": {"installed": true, "active": false, "in_use": false, "state": "stopped"}
+      }
+    """.trimIndent()
+    val agState = LookoutJsonParser.parseState(agActiveJson)
+    assertTrue(agState.adguard.inUse)
+    assertEquals("adguard", agState.activeAdEngine())
+
+    val ablActiveWithoutFlagJson = """
+      {
+        "schema": 2,
+        "ts": 1796800300,
+        "router": {"model": "JioRouter AX6000"},
+        "wan": {"ifname": "pppoe-wan", "ip4": "10.0.0.2"},
+        "devices": [],
+        "adguard": {"installed": true, "running": false},
+        "adblock_lean": {"installed": true, "active": true, "state": "active", "engine_running": true}
+      }
+    """.trimIndent()
+    assertEquals("adblock-lean-plus", LookoutJsonParser.parseState(ablActiveWithoutFlagJson).activeAdEngine())
   }
 }

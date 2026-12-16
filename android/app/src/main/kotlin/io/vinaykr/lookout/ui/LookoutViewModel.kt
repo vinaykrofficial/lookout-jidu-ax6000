@@ -884,21 +884,23 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
 
   fun toggleAdProtection(enable: Boolean) {
     val state = _ui.value.state ?: return
-    if (state.adguard.installed) {
-      updateAdguardOption(protection = enable, message = if (enable) "AdGuard protection resumed" else "AdGuard protection paused")
-    } else if (state.adblockLean.installed) {
-      val act = if (enable) (if (state.adblockLean.paused) "resume" else "start") else "pause"
-      adblockLeanService(act)
-    } else {
-      val cur = _ui.value
-      _ui.update { it.copy(adBusy = true) }
-      viewModelScope.launch {
-        try {
-          api.setAdblock(cur.routerUrl, cur.accessKey, enable)
-          pollOnce()
-          _ui.update { it.copy(adBusy = false, bannerMessage = if (enable) "Ad blocker enabled" else "Ad blocker turned off") }
-        } catch (e: Exception) {
-          _ui.update { it.copy(adBusy = false, bannerMessage = "Ad blocker failed: ${e.message}") }
+    when (state.activeAdEngine()) {
+      "adguard" -> updateAdguardOption(protection = enable, message = if (enable) "AdGuard protection resumed" else "AdGuard protection paused")
+      "adblock-lean-plus" -> {
+        val act = if (enable) (if (state.adblockLean.paused) "resume" else "start") else "pause"
+        adblockLeanService(act)
+      }
+      else -> {
+        val cur = _ui.value
+        _ui.update { it.copy(adBusy = true) }
+        viewModelScope.launch {
+          try {
+            api.setAdblock(cur.routerUrl, cur.accessKey, enable)
+            pollOnce()
+            _ui.update { it.copy(adBusy = false, bannerMessage = if (enable) "Ad blocker enabled" else "Ad blocker turned off") }
+          } catch (e: Exception) {
+            _ui.update { it.copy(adBusy = false, bannerMessage = "Ad blocker failed: ${e.message}") }
+          }
         }
       }
     }

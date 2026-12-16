@@ -609,12 +609,21 @@ const AG_PRESETS = {
   google_doh: { label: 'Google DoH', urls: ['https://dns.google/dns-query'] },
   cloudflare: { label: 'Cloudflare (1.1.1.1)', urls: ['1.1.1.1', '1.0.0.1'] },
 };
-const jiduAd = () => {
-  const a = D && D.adblock || {};
-  return (!a.managed && D && D.adguard && D.adguard.installed) ? D.adguard : null;
-};
-const ablAd = () => (!jiduAd() && D && D.adblock_lean && D.adblock_lean.installed) ? D.adblock_lean : null;
 const ablKb = kb => kb >= 1024 ? (kb / 1024).toFixed(kb >= 10240 ? 0 : 1) + ' MB' : kb + ' KB';
+const ablCompact = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, '') + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : (n || 0).toLocaleString();
+const activeAdEngine = () => {
+  const a = D && D.adblock || {}, ag = D && D.adguard, abl = D && D.adblock_lean;
+  if (ag && ag.installed && ag.in_use === true) return 'adguard';
+  if (abl && abl.installed && abl.in_use === true) return 'adblock-lean-plus';
+  const ablActive = !!(abl && abl.installed && (abl.active || abl.engine_running || abl.paused || abl.busy));
+  if (ag && ag.installed && ag.running && (ag.dns_port === 53 || !ablActive)) return 'adguard';
+  if (ablActive) return 'adblock-lean-plus';
+  if (abl && abl.installed && !(ag && ag.installed && ag.running)) return 'adblock-lean-plus';
+  if (!a.managed && ag && ag.installed) return 'adguard';
+  return 'hosts';
+};
+const jiduAd = () => activeAdEngine() === 'adguard' ? (D && D.adguard) : null;
+const ablAd = () => activeAdEngine() === 'adblock-lean-plus' ? (D && D.adblock_lean) : null;
 const agUpKey = ups => {
   const s = (ups || []).join(' ');
   if (s.includes('adguard-dns.com')) return 'adguard_doh';
@@ -1090,28 +1099,37 @@ function drawAd() {
         || '<div><span class="note">Nothing blocked yet today.</span></div>';
       put('adList', list); $('adList').hidden = false;
     }
-    put('adDuo', `<div class="xstat"><div class="k">Lookups today</div><div class="xbig">${queries.toLocaleString()}</div></div><div class="xstat"><div class="k">Answered from cache</div><div class="xbig">${cached + fwd ? Math.round(cached / (cached + fwd) * 100) + '%' : '—'}</div></div>`);
+    const agPct = cached + fwd ? Math.round(cached / (cached + fwd) * 100) + '%' : '—';
+    const agMode = jg.mode ? jg.mode.replace('dns:', 'Upstream ') : 'Active';
+    put('adDuo',
+      `<div class="xstat"><div class="k">Total queries</div><div class="xbig">${queries.toLocaleString()}</div><div class="sub">${blocked.toLocaleString()} blocked</div></div>`
+      + `<div class="xstat"><div class="k">From cache</div><div class="xbig">${agPct}</div><div class="sub">${cached.toLocaleString()} cached</div></div>`
+      + `<div class="xstat"><div class="k">Filter rules</div><div class="xbig">${esc(ablCompact(jg.filters_count || 0))}</div><div class="sub">${jg.filters ? jg.filters.length : 0} filter lists</div></div>`
+      + `<div class="xstat"><div class="k">Cache & mode</div><div class="xbig">${jg.cache_size_mb ? jg.cache_size_mb + ' MB' : '—'}</div><div class="sub">${esc(agMode)}</div></div>`);
     return;
   }
   const abl = ablAd();
   if (abl) {
-    const a = adState() || {}, q = D.dns.today;
+    const hasStats = abl.stats_mode !== 'off' && abl.total != null;
     if (offCard('cardA', 'adblock-lean-plus', '', apOff('adblock'))) return;
     $('adH').textContent = 'adblock-lean-plus';
     $('adOn').checked = !!abl.active; $('adOn').disabled = !!abl.busy;
-    const queries = abl.total || (q && q.queries) || 0;
-    const blocked = abl.today != null ? abl.today : (a.blocked_today || 0);
-    const cached = abl.cached != null ? abl.cached : ((q && q.cached) || 0);
-    const fwd = abl.fwd != null ? abl.fwd : ((q && q.forwarded) || 0);
-    const top = (abl.top && abl.top.length) ? abl.top : (a.top || []);
+    const queries = hasStats ? (abl.total || 0) : 0;
+    const blocked = hasStats ? (abl.today || 0) : 0;
+    const allowed = hasStats ? (abl.allowed != null ? abl.allowed : Math.max(0, queries - blocked)) : 0;
+    const cached = hasStats ? (abl.cached || 0) : 0;
+    const fwd = hasStats ? (abl.fwd || 0) : 0;
+    const cacheBase = allowed > 0 ? allowed : (cached + fwd);
+    const cachePct = cacheBase > 0 ? (cached / cacheBase * 100).toFixed(1) + '%' : '—';
+    const top = Array.isArray(abl.top) ? abl.top : [];
     $('adBig').classList.toggle('xstate', !abl.active || !!abl.busy);
     if (abl.busy) {
       put('adBig', 'Working');
-      put('adSub', `Running ${esc(abl.busy_action || 'update')} · ${(abl.entries || 0).toLocaleString()} domains · <a href="#sAd" data-view="settings">Settings</a>`);
+      put('adSub', `Running ${esc(abl.busy_action || 'update')} · ${ablCompact(abl.entries || 0)} domains · <a href="#sAd" data-view="settings">Settings</a>`);
       put('adList', ''); $('adList').hidden = true;
     } else if (abl.paused) {
       put('adBig', 'Paused');
-      put('adSub', `Filtering paused · ${(abl.entries || 0).toLocaleString()} domains loaded · <a href="#sAd" data-view="settings">Settings</a>`);
+      put('adSub', `Filtering paused · ${ablCompact(abl.entries || 0)} domains loaded · <a href="#sAd" data-view="settings">Settings</a>`);
       put('adList', ''); $('adList').hidden = true;
     } else if (!abl.active) {
       put('adBig', 'Stopped');
@@ -1119,26 +1137,36 @@ function drawAd() {
       put('adList', ''); $('adList').hidden = true;
     } else {
       const pct = queries ? blocked / queries * 100 : 0;
-      const showCount = abl.stats_mode !== 'off' || blocked > 0;
-      put('adBig', showCount ? blocked.toLocaleString() : (abl.entries || 0).toLocaleString());
+      put('adBig', hasStats ? blocked.toLocaleString() : (abl.entries || 0).toLocaleString());
       const badges = [
         abl.engine === 'abl-engine' ? 'abl-engine' : 'dnsmasq',
         `${abl.lists_count || 0} lists`,
         abl.doh_block ? 'DoH blocked' : null,
         abl.encrypted_dns ? 'DoH upstream' : null,
       ].filter(Boolean).join(' · ');
-      put('adSub', (showCount
-        ? `blocked today${blocked && queries ? `, ${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of lookups` : ''} · ${esc(badges)}`
+      put('adSub', (hasStats
+        ? `blocked${queries ? ` (${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of queries)` : ''} · ${esc(badges)}`
         : `domains blocked · ${esc(badges)}`) + ` · <a href="#sAd" data-view="settings">Settings</a>`);
       const list = top.slice(0, 5).map(([d, c]) => `<div><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><span class="v">${Number(c).toLocaleString()}</span><button class="btn2 ghost" data-allow="${esc(d)}" aria-label="Allow ${esc(d)}">Allow</button></div>`).join('')
-        || (abl.stats_mode === 'off'
+        || (!hasStats
           ? ((abl.lists || []).filter(x => x.enabled).slice(0, 4).map(x => `<div><span class="dm" data-tip="${esc(x.source || x.name)}">${esc(x.name)}</span><span class="v">${x.lines ? Number(x.lines).toLocaleString() : (x.ok === false ? 'failed' : 'active')}</span></div>`).join(''))
-          : '<div><span class="note">Nothing blocked yet today.</span></div>');
+          : '<div><span class="note">Nothing blocked yet.</span></div>');
       put('adList', list); $('adList').hidden = !list;
     }
-    const rightK = (cached + fwd > 0 || abl.stats_mode !== 'off') ? 'Answered from cache' : 'Filter memory';
-    const rightV = (cached + fwd > 0) ? (Math.round(cached / (cached + fwd) * 100) + '%') : (abl.stats_mode !== 'off' ? '0%' : (abl.engine_rss_kb ? ablKb(abl.engine_rss_kb) : '—'));
-    put('adDuo', `<div class="xstat"><div class="k">${queries || abl.stats_mode !== 'off' ? 'Lookups today' : 'Blocklist domains'}</div><div class="xbig">${queries || abl.stats_mode !== 'off' ? queries.toLocaleString() : (abl.entries || 0).toLocaleString()}</div></div><div class="xstat"><div class="k">${rightK}</div><div class="xbig">${esc(rightV)}</div></div>`);
+    const latStr = abl.local_us != null
+      ? `${abl.local_us} µs${abl.upstream_ms != null ? ` · ${abl.upstream_ms} ms` : ''}`
+      : (abl.upstream_ms != null ? `${abl.upstream_ms} ms` : (abl.engine_rss_kb ? ablKb(abl.engine_rss_kb) : '—'));
+    if (hasStats) {
+      put('adDuo',
+        `<div class="xstat"><div class="k">Total queries</div><div class="xbig">${queries.toLocaleString()}</div><div class="sub">${allowed.toLocaleString()} allowed</div></div>`
+        + `<div class="xstat"><div class="k">From cache</div><div class="xbig">${esc(cachePct)}</div><div class="sub">${cached.toLocaleString()} cached</div></div>`
+        + `<div class="xstat"><div class="k">Blocked domains</div><div class="xbig">${esc(ablCompact(abl.entries || 0))}</div><div class="sub">${abl.lists_count || 0} active lists</div></div>`
+        + `<div class="xstat"><div class="k">${abl.local_us != null ? 'Filter / Upstream' : 'Filter memory'}</div><div class="xbig">${esc(latStr)}</div><div class="sub">${abl.engine_rss_kb ? esc(ablKb(abl.engine_rss_kb)) + ' RAM' : esc(abl.engine || 'abl-engine')}</div></div>`);
+    } else {
+      put('adDuo',
+        `<div class="xstat"><div class="k">Blocklist domains</div><div class="xbig">${(abl.entries || 0).toLocaleString()}</div><div class="sub">${abl.allow_entries || 0} allowed</div></div>`
+        + `<div class="xstat"><div class="k">Filter memory</div><div class="xbig">${abl.engine_rss_kb ? esc(ablKb(abl.engine_rss_kb)) : '—'}</div><div class="sub">${abl.persist ? 'Flash persist' : 'RAM only'}</div></div>`);
+    }
     return;
   }
   const a = adState(), q = D.dns.today;
