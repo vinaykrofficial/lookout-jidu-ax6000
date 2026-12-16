@@ -2,6 +2,20 @@
 
 Release notes for archived versions older than the 2 latest releases. Archived APK installers are available on the [apk-archive](https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/tag/apk-archive) release.
 
+## v1.1.3 (2026-12-16)
+
+### What's New in v1.1.3
+- **adblock-lean-plus Integration (Router + Web GUI + Android):** Auto-detects [d1-m4ss/adblock-lean-plus](https://github.com/d1-m4ss/adblock-lean-plus) (`abl-engine` & `dnsmasq` modes) and tracks all live parameters without disturbing `dnsmasq` or collector limits.
+- **Full Parameter Telemetry:** Reports service state (`active`, `paused`, `stopped`, `busy`), version, active blockset domain counts, allowlist entries, subscription list status/failures, flash persistence, deduplication, whitelist mode, auto-update cron schedule, local filter latency (`µs`), upstream latencies, blocked/cached/forwarded counts, top blocked domains, and RAM/index usage (`abl-engine`, `dnsmasq`, `https-dns-proxy`).
+- **Interactive Controls in Web GUI & Android App:** Added quick pause/resume/start/stop/restart/update actions, **Block DoH / DoT bypass** (`abl-doh-block.sh`), **Encrypted upstream DNS (DoH)** (`abl-pkg.sh`), **Filter statistics & query log mode** (`off` / `counts` / `log` via `abl-stats.sh`), and local allowlist domain management.
+
+### Assets
+- `lookout-jidu-v1.1.3.apk` — Signed Android companion app (`versionCode 14`, `versionName 1.1.3`)
+- `lookout-jidu_1.1.3_all.ipk` — Updated OpenWrt `.ipk` package (`opkg` / `apk`)
+- `lookout-jidu-ax6000.tgz` — Updated OpenWrt router installation tarball
+
+---
+
 ## v1.1.0 (2026-12-15)
 
 ### What's New in v1.1.0
