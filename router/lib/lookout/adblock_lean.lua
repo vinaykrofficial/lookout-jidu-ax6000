@@ -40,7 +40,7 @@ end
 local function pid_running(p)
   local pid = (read_line(p) or ""):match("^(%d+)")
   if not pid then return false end
-  return sys.exists("/proc/" .. pid)
+  return sys.stat("/proc/" .. pid) ~= nil
 end
 
 local function rss_kb_proc(name)
@@ -138,16 +138,20 @@ local function parse_kv(text)
   return t
 end
 
-local function read_stats_summary(mode)
+local function read_stats_summary(mode, has_sock)
   if mode ~= "counts" and mode ~= "log" then return nil end
-  local out = sh(STATS_SCRIPT .. " summary")
+  local out = ""
+  if has_sock and sys.exists(ENGINE_BIN) then
+    out = sh(ENGINE_BIN .. " ctl " .. ENGINE_SOCK .. " summary")
+  end
+  if out == "" and sys.exists(STATS_SCRIPT) then
+    out = sh("sh " .. STATS_SCRIPT .. " summary")
+  end
   if out == "" then return nil end
-  local now_s = sys.time()
-  local cur_day_start = now_s - (now_s % 86400)
   local total_24h, blocked_24h, cached_24h, fwd_24h = 0, 0, 0, 0
-  local total_day, blocked_day, cached_day, fwd_day = 0, 0, 0, 0
   local top_b, top_c, ups = {}, {}, {}
   local local_us = nil
+  local up_ms_sum, up_used = 0, 0
   for line in out:gmatch("[^\n]+") do
     local kind = line:match("^(%S+)")
     if kind == "hour" then
@@ -158,12 +162,6 @@ local function read_stats_summary(mode)
         blocked_24h = blocked_24h + blk
         cached_24h = cached_24h + cac
         fwd_24h = fwd_24h + fw
-        if ts >= cur_day_start then
-          total_day = total_day + tot
-          blocked_day = blocked_day + blk
-          cached_day = cached_day + cac
-          fwd_day = fwd_day + fw
-        end
       end
     elseif kind == "top_blocked" then
       local n, dom = line:match("^top_blocked%s+(%d+)%s+(%S+)")
@@ -177,22 +175,23 @@ local function read_stats_summary(mode)
     elseif kind == "upstream" then
       local name, ms, sent, fail = line:match("^upstream%s+(%S+)%s+(%d+)%s+(%d+)%s+(%d+)")
       if name then
-        ups[#ups + 1] = { addr = name, ms = tonumber(ms) or 0, sent = tonumber(sent) or 0, failed = tonumber(fail) or 0 }
+        local ms_n, sent_n, fail_n = tonumber(ms) or 0, tonumber(sent) or 0, tonumber(fail) or 0
+        ups[#ups + 1] = { addr = name, ms = ms_n, sent = sent_n, failed = fail_n }
+        if sent_n > 0 then up_ms_sum = up_ms_sum + ms_n; up_used = up_used + 1 end
       end
     elseif kind == "local_us" then
       local lu = line:match("^local_us%s+(%d+)")
       if lu then local_us = tonumber(lu) end
     end
   end
-  -- Prefer today's midnight-onward totals when present, else 24h rollups from filter RAM
-  local use_day = total_day > 0
+  local allowed_24h = math.max(0, total_24h - blocked_24h)
   return {
-    total = use_day and total_day or total_24h,
-    blocked = use_day and blocked_day or blocked_24h,
-    cached = use_day and cached_day or cached_24h,
-    fwd = use_day and fwd_day or fwd_24h,
-    total_24h = total_24h,
-    blocked_24h = blocked_24h,
+    total = total_24h,
+    blocked = blocked_24h,
+    allowed = allowed_24h,
+    cached = cached_24h,
+    fwd = fwd_24h,
+    upstream_ms = up_used > 0 and math.floor(up_ms_sum / up_used + 0.5) or nil,
     top_blocked = top_b,
     top_clients = top_c,
     upstreams = ups,
@@ -236,8 +235,9 @@ function M.read_live(run_dir)
   local dnsmasq_rss = rss_kb_proc("dnsmasq")
   local doh_rss = rss_kb_proc("https-dns-proxy")
 
+  local has_sock = sys.stat(ENGINE_SOCK) ~= nil
   local engine_st = {}
-  if native_bin and sys.exists(ENGINE_SOCK) then
+  if native_bin and (has_sock or engine_rss > 0) then
     engine_st = parse_kv(sh(ENGINE_BIN .. " ctl " .. ENGINE_SOCK .. " status"))
   end
 
@@ -246,7 +246,7 @@ function M.read_live(run_dir)
     run_state = "busy:" .. busy_act
   elseif engine_st.paused == "1" or sys.exists(ENGINE_PAUSE_FILE) then
     run_state = "paused"
-  elseif active_file or (engine_rss > 0 and (tonumber(engine_st.keys) or 0) > 0) then
+  elseif active_file or (engine_rss > 0 and (tonumber(engine_st.keys) or 0) > 0) or engine_rss > 0 then
     run_state = "active"
   elseif id and meta_get(meta_raw, id, "PATH") and sys.exists(meta_get(meta_raw, id, "PATH")) then
     run_state = "paused"
@@ -254,7 +254,7 @@ function M.read_live(run_dir)
     run_state = "stopped"
   end
 
-  -- Slow shell checks (doh-block, encrypted-dns, stats summary): every 12s or after invalidation
+  -- Slow shell checks (doh-block, encrypted-dns): every 12s or after invalidation
   if now - cache.slow_at >= 12 then
     cache.slow_at = now
     if sys.exists(DOH_SCRIPT) then
@@ -267,12 +267,12 @@ function M.read_live(run_dir)
     else
       cache.enc = nil
     end
-    local smode = engine_st.mode or (sys.readf(STATS_MODE_FILE) or ""):match("mode=(%S+)") or "off"
-    cache.summary = sys.exists(STATS_SCRIPT) and read_stats_summary(smode) or nil
   end
 
   local smode = engine_st.mode or (sys.readf(STATS_MODE_FILE) or ""):match("mode=(%S+)") or "off"
-  local sum = cache.summary
+  -- Live summary over abl-engine ctl socket is fast (~1ms), update every live cycle
+  local sum = read_stats_summary(smode, has_sock or engine_rss > 0) or cache.summary
+  if sum then cache.summary = sum end
   local doh = cache.doh or {}
   local enc = cache.enc or {}
 
@@ -414,9 +414,11 @@ function M.read_live(run_dir)
     stats_available = sys.exists(STATS_SCRIPT),
     today = sum and sum.blocked or nil,
     total = sum and sum.total or nil,
+    allowed = sum and sum.allowed or nil,
     cached = sum and sum.cached or nil,
     fwd = sum and sum.fwd or nil,
     local_us = sum and sum.local_us or nil,
+    upstream_ms = sum and sum.upstream_ms or nil,
     top = sum and sum.top_blocked or {},
     top_clients = sum and sum.top_clients or {},
     upstreams = sum and sum.upstreams or {},

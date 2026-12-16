@@ -667,6 +667,7 @@ object LookoutJsonParser {
   private fun parseAdguard(o: JSONObject): AdguardState {
     return AdguardState(
       installed = o.optBoolean("installed", false),
+      inUse = o.optBoolean("in_use", false),
       running = o.optBoolean("running", false),
       enabled = o.optBoolean("enabled", false),
       webPort = o.optInt("web_port", 3000),
@@ -720,6 +721,7 @@ object LookoutJsonParser {
     } else emptyList()
     return AdblockLeanState(
       installed = o.optBoolean("installed", false),
+      inUse = o.optBoolean("in_use", false),
       version = o.optString("version", ""),
       blockset = o.optString("blockset", "01"),
       state = o.optString("state", "stopped"),
@@ -755,9 +757,11 @@ object LookoutJsonParser {
       statsAvailable = o.optBoolean("stats_available", false),
       today = if (o.has("today") && !o.isNull("today")) o.optInt("today") else null,
       total = if (o.has("total") && !o.isNull("total")) o.optInt("total") else null,
+      allowed = if (o.has("allowed") && !o.isNull("allowed")) o.optInt("allowed") else null,
       cached = if (o.has("cached") && !o.isNull("cached")) o.optInt("cached") else null,
       fwd = if (o.has("fwd") && !o.isNull("fwd")) o.optInt("fwd") else null,
       localUs = if (o.has("local_us") && !o.isNull("local_us")) o.optInt("local_us") else null,
+      upstreamMs = if (o.has("upstream_ms") && !o.isNull("upstream_ms")) o.optInt("upstream_ms") else null,
       top = parseNamedCountArray(o.optJSONArray("top")),
       topClients = parseNamedCountArray(o.optJSONArray("top_clients")),
       upstreams = ups,

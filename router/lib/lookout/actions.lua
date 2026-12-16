@@ -373,11 +373,20 @@ function M.new(ctx)
     return { ok = true, ready_in = 31, file = "cap-" .. id .. ".pcap" }
   end
 
+  local function use_abl()
+    local ABL = require("lookout.adblock_lean")
+    if not ABL.installed() then return nil end
+    local abl = ABL.read_live(RUN)
+    if abl and (abl.active or abl.engine_running or abl.paused or abl.busy) then return ABL, abl end
+    local JAG = require("lookout.jidu_adguard")
+    local ag = JAG.read_live()
+    if ag and ag.installed and ag.running then return nil end
+    return ABL, abl
+  end
   function H.adblock(a)
     if ap() then return nil, AP_MODE end
-    local ABL = require("lookout.adblock_lean")
-    if ABL.installed() then
-      local cur = ABL.read_live(RUN)
+    local ABL, cur = use_abl()
+    if ABL then
       local act = a.on and ((cur and cur.paused) and "resume" or "start") or "pause"
       local r, why = ABL.service(act, RUN)
       if not r then return nil, why end
@@ -394,8 +403,8 @@ function M.new(ctx)
 
   function H.adblock_update()
     if ap() then return nil, AP_MODE end
-    local ABL = require("lookout.adblock_lean")
-    if ABL.installed() then
+    local ABL = use_abl()
+    if ABL then
       local r, why = ABL.service("update", RUN)
       if not r then return nil, why end
       return r
@@ -491,8 +500,8 @@ function M.new(ctx)
 
   function H.adblock_allow(a)
     if ap() then return nil, AP_MODE end
-    local ABL = require("lookout.adblock_lean")
-    if ABL.installed() then
+    local ABL = use_abl()
+    if ABL then
       local r, why = ABL.allow_domain(a.domain, a.allow ~= false, RUN)
       if not r then return nil, why end
       return r

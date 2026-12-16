@@ -428,10 +428,11 @@ fun SettingsScreen(
       }
     }
 
-    // AdGuard Home or Ad Blocker
+    // AdGuard Home or adblock-lean-plus or Ad Blocker (auto-detected active engine)
     item {
       val ag = state.adguard
-      if (ag.installed) {
+      val adEngine = state.activeAdEngine()
+      if (adEngine == "adguard") {
         LookoutCard {
           SectionHeader(
             title = "AdGuard Home",
@@ -551,7 +552,7 @@ fun SettingsScreen(
             )
           }
         }
-      } else if (state.adblockLean.installed) {
+      } else if (adEngine == "adblock-lean-plus") {
         val abl = state.adblockLean
         LookoutCard {
           SectionHeader(
