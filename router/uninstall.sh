@@ -14,11 +14,18 @@ fi
 # Remove firewall rules (nftables + legacy iptables)
 if command -v nft >/dev/null 2>&1; then
   nft delete table inet lookout_block 2>/dev/null || true
+  nft -a list chain inet fw4 input 2>/dev/null | sed -n 's/.*lookout-ts.*# handle \([0-9]*\).*/\1/p' | while read -r h; do
+    [ -n "$h" ] && nft delete rule inet fw4 input handle "$h" 2>/dev/null || true
+  done
 fi
 for t in iptables ip6tables; do
   $t -D FORWARD -j NETDASH_BLOCK 2>/dev/null || true
   $t -F NETDASH_BLOCK 2>/dev/null || true
   $t -X NETDASH_BLOCK 2>/dev/null || true
+  while $t -S INPUT 2>/dev/null | grep -F -- "-i tailscale0" | grep -q -- "-j ACCEPT"; do
+    _p=$($t -S INPUT 2>/dev/null | sed -n 's/.*-i tailscale0 .*--dport \([0-9]*\) -j ACCEPT.*/\1/p' | head -n 1)
+    [ -n "$_p" ] && $t -D INPUT -i tailscale0 -p tcp --dport "$_p" -j ACCEPT 2>/dev/null || break
+  done
 done
 
 # Revert dnsmasq UCI logging additions made by lookout

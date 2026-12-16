@@ -114,15 +114,37 @@ local function addrs_of(seg)
   end
   return out
 end
-local function port() return tonumber(get("server", "port") or "") or 8080 end
+local function port()
+  local sp, mp = get("server", "port"), get("main", "port")
+  if mp and mp ~= "" and (not sp or sp == "" or (sp == "8080" and mp ~= "8080")) then
+    return tonumber(mp) or 8080
+  end
+  return tonumber(sp or mp or "") or 8080
+end
+local function has_remote_tunnel()
+  if sys.exists("/sys/class/net/tailscale0") or have("tailscale") or have("cloudflared") then return true end
+  return get("tailscale", "enabled") == "1" or get("cloudflare", "enabled") == "1"
+end
 local function listen()
   local l = list("server", "listen")
-  if #l == 0 then l = { "lan" } end
+  if #l == 0 then
+    local bip = get("main", "bind_ip")
+    l = (bip and bip ~= "") and { bip } or { "lan" }
+  end
   local out, seen, missing = {}, {}, {}
+  local function push(x)
+    if x and x ~= "" and not seen[x] then seen[x] = true; out[#out + 1] = x end
+  end
   for _, seg in ipairs(l) do
     local a = addrs_of(seg)
     if #a == 0 then missing[#missing + 1] = seg end
-    for _, x in ipairs(a) do if not seen[x] then seen[x] = true; out[#out + 1] = x end end
+    for _, x in ipairs(a) do push(x) end
+  end
+  if has_remote_tunnel() then push("127.0.0.1") end
+  if sys.exists("/sys/class/net/tailscale0") then
+    for _, x in ipairs(addrs_of("tailscale0")) do push(x) end
+    local v6out = sys.sh("ip -6 addr show dev tailscale0 scope global 2>/dev/null") or ""
+    for ip6 in v6out:gmatch("inet6%s+([%x:]+)/") do push("[" .. ip6 .. "]") end
   end
   return out, missing
 end

@@ -12,3 +12,8 @@ for p in "$R/collector.pid" "$R/httpd.pid"; do
   [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null
   rm -f "$p"
 done
+if command -v nft >/dev/null 2>&1; then
+  nft -a list chain inet fw4 input 2>/dev/null | sed -n 's/.*lookout-ts.*# handle \([0-9]*\).*/\1/p' | while read -r h; do
+    [ -n "$h" ] && nft delete rule inet fw4 input handle "$h" 2>/dev/null || true
+  done
+fi

@@ -45,6 +45,17 @@ function check(label, ok, detail = "") {
 
   const httpd = read("router/httpd.lua");
   check("httpd keeps --serve single-file flag", httpd.includes('arg[1] == "--serve"'));
+  check("httpd supports multi-socket poll and tailscale0 sync", httpd.includes("nixio.poll(pfds") && httpd.includes("tailscale_sync"));
+
+  const cli = read("router/cli.lua");
+  check("cli listen() includes 127.0.0.1 and tailscale0 when present", cli.includes("has_remote_tunnel()") && cli.includes('addrs_of("tailscale0")'));
+
+  const init = read("router/lookout.init");
+  check("lookout.init resolves multi-address _listen endpoints and cleans ts fw", init.includes("resolve_listen_addrs") && init.includes("cleanup_ts_fw"));
+
+  const startSh = read("router/start.sh");
+  check("start.sh binds multi-address _listen + 127.0.0.1 via httpd --serve", startSh.includes("LISTEN_ADDRS") && startSh.includes("127.0.0.1:${PORT}"));
+
   check("jidu_adguard.lua exists", existsSync(join(ROOT, "router/lib/lookout/jidu_adguard.lua")));
 }
 

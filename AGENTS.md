@@ -20,7 +20,8 @@ This fork tracks upstream `TheRohit/lookout` while preserving JIDU AX6000 / Qual
 3. **Web Dashboard, Demo, Launch Page & Installer**
    - [index.html](router/www/index.html): keep `lookout-JIDU` branding & topbar wordmark.
    - [app.js](router/www/app.js) & [model.js](router/www/model.js): keep fuzzy `ispKey()` matcher (`14px`/`13px` tiles), `D.wan.isp || D.wan.isp_org`, `rec` recent foreground apps fallback in `drawWho()`, and `jiduAd()` in `drawAd()`.
-   - [httpd.lua](router/httpd.lua): keep `--serve` support.
+   - [httpd.lua](router/httpd.lua): keep multi-socket `--serve` (`nixio.poll`) + `tailscale_sync` (`127.0.0.1` + `tailscale0` IPs + `fw4`/`iptables` input rule on `tailscale0`).
+   - [cli.lua](router/cli.lua), [lookout.init](router/lookout.init), [start.sh](router/start.sh), [uninstall.sh](router/uninstall.sh): preserve `_listen` resolving LAN + `127.0.0.1` + `tailscale0`, multi-address startup, and `lookout-ts` firewall cleanup.
    - [install.sh](install.sh): only fetch `releases/latest/.../lookout-jidu-ax6000.tgz` when `$BRANCH = "main"`.
    - [demo/demo.js](demo/demo.js) & [site/index.html](site/index.html): preserve subpath-safe `DEMO_BASE` routing and JIDU launch page branding.
 4. **Android App (`android/`) & Release Automation**
