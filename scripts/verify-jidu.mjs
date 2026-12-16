@@ -41,6 +41,7 @@ function check(label, ok, detail = "") {
   check("lookoutd uses independent max across hw/l3/phys WAN RX/TX", daemon.includes("math.max(hw_r or 0, l3_r or 0, ph_r or 0)"));
   check("lookoutd passes rw to L.find_isp (no stale smp.wan bug)", daemon.includes("L.find_isp(rw") && !daemon.includes("smp and smp.wan"));
   check("lookoutd keeps jidu_adguard live reader", daemon.includes('require "lookout.jidu_adguard"') && daemon.includes("L.jag.read_live"));
+  check("lookoutd keeps adblock_lean live reader", daemon.includes('require "lookout.adblock_lean"') && daemon.includes("L.abl.read_live"));
   check("lookoutd passes conns count to H.view", daemon.includes("H.view(t, ct.count)"));
 
   const httpd = read("router/httpd.lua");
@@ -57,6 +58,7 @@ function check(label, ok, detail = "") {
   check("start.sh binds multi-address _listen + 127.0.0.1 via httpd --serve", startSh.includes("LISTEN_ADDRS") && startSh.includes("127.0.0.1:${PORT}"));
 
   check("jidu_adguard.lua exists", existsSync(join(ROOT, "router/lib/lookout/jidu_adguard.lua")));
+  check("adblock_lean.lua exists", existsSync(join(ROOT, "router/lib/lookout/adblock_lean.lua")));
 }
 
 // 2. Web Dashboard & Demo customizations
@@ -70,6 +72,7 @@ function check(label, ok, detail = "") {
   check("app.js keeps crisp ispTile sizing in hero", app.includes("ispTile(14)") && app.includes("ispTile(13)"));
   check("app.js keeps recent foreground apps fallback in drawWho", app.includes("recent foreground apps"));
   check("app.js keeps AdGuard Home card handler jiduAd", app.includes("jiduAd()"));
+  check("app.js keeps adblock-lean-plus handler ablAd", app.includes("ablAd()"));
 
   const model = read("router/www/model.js");
   check("model.js falls back D.isp to wan.isp_org", model.includes("D.wan.isp || D.wan.isp_org"));

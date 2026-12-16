@@ -526,6 +526,8 @@ local OPS = {
   adguard_drop_list = { method = "POST", action = "adguard_drop_list" },
   adguard_service = { method = "POST", action = "adguard_service" },
   adguard_settings = { method = "POST", action = "adguard_settings" },
+  adblock_lean_service = { method = "POST", action = "adblock_lean_service" },
+  adblock_lean_settings = { method = "POST", action = "adblock_lean_settings" },
   dns_provider = { method = "POST", action = "dns_provider" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
   chan_set = { method = "POST", action = "chan_set" },

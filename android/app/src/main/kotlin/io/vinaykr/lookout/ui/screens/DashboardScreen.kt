@@ -330,14 +330,26 @@ fun DashboardScreen(
       }
     }
 
-    // AdGuard Home / Ad Blocker Quick Control Card
+    // AdGuard Home / adblock-lean-plus / Ad Blocker Quick Control Card
     item {
       val ag = state.adguard
+      val abl = state.adblockLean
       val ab = state.adblock
       val isAg = ag.installed
-      val active = if (isAg) ag.activeOn else ab.on
-      val blockedToday = if (isAg) ag.today else ab.today
-      val pct = if (state.dns.today > 0) (blockedToday.toDouble() / state.dns.today * 100.0) else 0.0
+      val isAbl = !isAg && abl.installed
+      val active = when {
+        isAg -> ag.activeOn
+        isAbl -> abl.active
+        else -> ab.on
+      }
+      val blockedToday = when {
+        isAg -> ag.today
+        isAbl -> abl.today ?: ab.today
+        else -> ab.today
+      }
+      val dnsTotal = if (isAbl) (abl.total ?: state.dns.today) else if (isAg) ag.total.coerceAtLeast(state.dns.today) else state.dns.today
+      val dnsCached = if (isAbl) (abl.cached ?: state.dns.cached) else state.dns.cached
+      val pct = if (dnsTotal > 0) (blockedToday.toDouble() / dnsTotal * 100.0) else 0.0
 
       LookoutCard(onClick = onOpenAdSettings) {
         Row(
@@ -347,7 +359,11 @@ fun DashboardScreen(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = if (isAg) "AdGuard Home" else "Ad Blocker",
+              text = when {
+                isAg -> "AdGuard Home"
+                isAbl -> "adblock-lean-plus"
+                else -> "Ad Blocker"
+              },
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.SemiBold,
             )
@@ -356,6 +372,14 @@ fun DashboardScreen(
                 isAg && !ag.running -> "Service stopped • Tap for controls"
                 isAg && !ag.protection -> "Protection paused • Tap for settings"
                 isAg -> "${ag.filtersCount} lists • ${if (ag.doh) "DoH active" else ag.mode}"
+                isAbl && abl.busy -> "Busy (${abl.busyAction ?: "updating"}) • Tap for status"
+                isAbl && abl.paused -> "Paused • ${abl.entries} domains ready"
+                isAbl && !abl.active -> "Service stopped • Tap for controls"
+                isAbl -> buildString {
+                  append("${abl.engine} • ${abl.listsCount} lists")
+                  if (abl.dohBlock) append(" • DoH blocked")
+                  if (abl.encryptedDns) append(" • DoH")
+                }
                 ab.on -> "${ab.count} blocked domains active"
                 else -> "Network-wide DNS protection off"
               },
@@ -365,7 +389,7 @@ fun DashboardScreen(
           }
           Switch(
             checked = active,
-            enabled = !adBusy && (!isAg || ag.running),
+            enabled = !adBusy && (!isAg || ag.running) && (!isAbl || !abl.busy),
             onCheckedChange = onToggleAdProtection,
           )
         }
@@ -374,20 +398,40 @@ fun DashboardScreen(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          MetricTile(
-            label = "Blocked today",
-            value = blockedToday.toString(),
-            sub = "${String.format(java.util.Locale.US, "%.1f", pct)}% of DNS",
-            modifier = Modifier.weight(1f),
-          )
-          MetricTile(
-            label = "DNS today",
-            value = state.dns.today.toString(),
-            sub = "${state.dns.cached} cached",
-            modifier = Modifier.weight(1f),
-          )
+          if (isAbl && abl.statsMode == "off" && blockedToday == 0) {
+            MetricTile(
+              label = "Domains blocked",
+              value = "${abl.entries}",
+              sub = "${abl.allowEntries} allowed • ${abl.listsCount} lists",
+              modifier = Modifier.weight(1f),
+            )
+            val memMb = if (abl.engineRssKb >= 1024) "${String.format(java.util.Locale.US, "%.1f", abl.engineRssKb / 1024.0)} MB" else "${abl.engineRssKb} KB"
+            MetricTile(
+              label = if (abl.engineRssKb > 0) "Filter memory" else "Stats mode",
+              value = if (abl.engineRssKb > 0) memMb else "Off",
+              sub = if (abl.persist) "Flash persist" else "RAM mode",
+              modifier = Modifier.weight(1f),
+            )
+          } else {
+            MetricTile(
+              label = "Blocked today",
+              value = blockedToday.toString(),
+              sub = "${String.format(java.util.Locale.US, "%.1f", pct)}% of DNS",
+              modifier = Modifier.weight(1f),
+            )
+            MetricTile(
+              label = "DNS today",
+              value = dnsTotal.toString(),
+              sub = if (isAbl && abl.localUs != null) "$dnsCached cached • ${abl.localUs} µs" else "$dnsCached cached",
+              modifier = Modifier.weight(1f),
+            )
+          }
         }
-        val topBlocked = (if (isAg) ag.top.ifEmpty { ab.top } else ab.top).take(3)
+        val topBlocked = when {
+          isAg -> ag.top.ifEmpty { ab.top }
+          isAbl -> abl.top.ifEmpty { ab.top }
+          else -> ab.top
+        }.take(3)
         if (active && topBlocked.isNotEmpty()) {
           Spacer(modifier = Modifier.height(10.dp))
           Text(

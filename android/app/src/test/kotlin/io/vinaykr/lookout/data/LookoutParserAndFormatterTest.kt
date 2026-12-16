@@ -507,4 +507,60 @@ class LookoutParserAndFormatterTest {
     assertEquals("https://example.com/v1.1.2.apk", picked?.apkUrl)
     assertEquals(300L, picked?.apkSizeBytes)
   }
+
+  @Test
+  fun parseState_parsesAdblockLeanPlusParameters() {
+    val json = """
+      {
+        "schema": 2,
+        "ts": 1796800100,
+        "router": {"model": "JioRouter AX6000"},
+        "wan": {"ifname": "pppoe-wan", "ip4": "10.0.0.2"},
+        "devices": [],
+        "adblock": {"on": true, "managed": true, "count": 1200000, "blocked_today": 420},
+        "adblock_lean": {
+          "installed": true,
+          "version": "2026.12.08",
+          "state": "active",
+          "active": true,
+          "paused": false,
+          "busy": false,
+          "engine": "abl-engine",
+          "engine_running": true,
+          "entries": 1200000,
+          "allow_entries": 2,
+          "allow": ["example.com", "cdn.test"],
+          "lists_count": 5,
+          "lists_failed": 0,
+          "doh_block": true,
+          "doh_block_available": true,
+          "encrypted_dns": true,
+          "encrypted_dns_available": true,
+          "stats_mode": "counts",
+          "stats_available": true,
+          "persist": true,
+          "upd_schedule": "0 5 * * *",
+          "today": 420,
+          "total": 3500,
+          "cached": 1200,
+          "local_us": 180,
+          "engine_rss_kb": 16384
+        }
+      }
+    """.trimIndent()
+    val state = LookoutJsonParser.parseState(json)
+    val abl = state.adblockLean
+    assertTrue(abl.installed)
+    assertTrue(abl.active)
+    assertEquals("2026.12.08", abl.version)
+    assertEquals("abl-engine", abl.engine)
+    assertEquals(1200000, abl.entries)
+    assertEquals(listOf("example.com", "cdn.test"), abl.allow)
+    assertTrue(abl.dohBlock)
+    assertTrue(abl.encryptedDns)
+    assertEquals("counts", abl.statsMode)
+    assertEquals(420, abl.today)
+    assertEquals(180, abl.localUs)
+    assertEquals(16384, abl.engineRssKb)
+  }
 }

@@ -45,6 +45,7 @@ local function run(self, cmd) sys.exec(self.env .. self.base .. "/adblock.sh " .
 -- is in RAM: after a reboot it is built again here (not when `build` is false: set() runs
 -- adblock.sh itself). true when dnsmasq's config was changed.
 function P:wire(build)
+  if sys.exists("/etc/init.d/adblock-lean") or sys.exists("/etc/adblock-lean/global.conf") then return false end
   local cfg = self.cfg
   local old = cfg.run_dir and cfg.run_dir .. "/adblock.hosts"
   if build ~= false and cfg.run_dir and not sys.exists(cfg.adblock_hosts or old) then run(self, "apply") end
