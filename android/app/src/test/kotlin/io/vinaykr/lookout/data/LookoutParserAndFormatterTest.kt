@@ -492,4 +492,19 @@ class LookoutParserAndFormatterTest {
     val ota = LookoutJsonParser.parseRouterUpdate("""{"current": "1.0.8", "latest": "1.0.9", "newer": true, "status": "update_available", "install": {"can": true}}""")
     assertTrue(ota.newer && ota.canInstall)
   }
+
+  @Test
+  fun parseLatestApkRelease_skipsArchiveAndReleasesWithoutApk() {
+    val releasesJson = """
+      [
+        {"tag_name": "apk-archive", "prerelease": true, "draft": false, "assets": [{"name": "old.apk", "browser_download_url": "https://example.com/old.apk", "size": 10}]},
+        {"tag_name": "v1.1.3", "prerelease": false, "draft": false, "assets": [{"name": "lookout-jidu-ax6000.tgz", "browser_download_url": "https://example.com/router.tgz", "size": 20}]},
+        {"tag_name": "v1.1.2", "prerelease": false, "draft": false, "body": "### What's New in v1.1.2\n- **Tailscale Fix**: Multi-socket serve.", "assets": [{"name": "lookout-jidu-v1.1.2.apk", "browser_download_url": "https://example.com/v1.1.2.apk", "size": 300}]}
+      ]
+    """.trimIndent()
+    val picked = LookoutJsonParser.parseLatestApkRelease(releasesJson)
+    assertEquals("1.1.2", picked?.version)
+    assertEquals("https://example.com/v1.1.2.apk", picked?.apkUrl)
+    assertEquals(300L, picked?.apkSizeBytes)
+  }
 }

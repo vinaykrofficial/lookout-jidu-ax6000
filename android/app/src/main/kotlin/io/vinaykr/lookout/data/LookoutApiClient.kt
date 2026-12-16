@@ -284,25 +284,33 @@ class LookoutApiClient {
   }
 
   suspend fun fetchLatestRelease(): AppReleaseInfo = withContext(Dispatchers.IO) {
-    val url = URL("https://api.github.com/repos/vinaykrofficial/lookout-jidu-ax6000/releases/latest")
-    val conn = (url.openConnection() as HttpURLConnection).apply {
-      requestMethod = "GET"
-      connectTimeout = 10_000
-      readTimeout = 10_000
-      setRequestProperty("Accept", "application/vnd.github+json")
-      setRequestProperty("User-Agent", "Lookout-JIDU-Android")
-    }
-    try {
-      val code = conn.responseCode
-      val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
-      val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-      if (code !in 200..299) {
-        throw RouterApiException(code, parseErrorMessage(text, "GitHub API HTTP $code"))
+    fun getJson(endpoint: String): String {
+      val url = URL(endpoint)
+      val conn = (url.openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10_000
+        readTimeout = 10_000
+        setRequestProperty("Accept", "application/vnd.github+json")
+        setRequestProperty("User-Agent", "Lookout-JIDU-Android")
       }
-      LookoutJsonParser.parseGithubRelease(text)
-    } finally {
-      conn.disconnect()
+      try {
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+          throw RouterApiException(code, parseErrorMessage(text, "GitHub API HTTP $code"))
+        }
+        return text
+      } finally {
+        conn.disconnect()
+      }
     }
+
+    val listText = getJson("https://api.github.com/repos/vinaykrofficial/lookout-jidu-ax6000/releases?per_page=10")
+    LookoutJsonParser.parseLatestApkRelease(listText)
+      ?: LookoutJsonParser.parseGithubRelease(
+        getJson("https://api.github.com/repos/vinaykrofficial/lookout-jidu-ax6000/releases/latest"),
+      )
   }
 
   suspend fun downloadApk(
