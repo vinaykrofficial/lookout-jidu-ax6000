@@ -1098,6 +1098,21 @@ object LookoutJsonParser {
     )
   }
 
+  fun parseLatestApkRelease(releasesArrayJson: String): AppReleaseInfo? {
+    val arr = JSONArray(releasesArrayJson)
+    var firstPublic: AppReleaseInfo? = null
+    for (i in 0 until arr.length()) {
+      val obj = arr.optJSONObject(i) ?: continue
+      if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
+      val tag = obj.optString("tag_name", "").trim()
+      if (tag.equals("apk-archive", ignoreCase = true)) continue
+      val info = parseGithubRelease(obj.toString())
+      if (firstPublic == null) firstPublic = info
+      if (!info.apkUrl.isNullOrBlank()) return info
+    }
+    return firstPublic
+  }
+
   fun parseGithubRelease(jsonStr: String): AppReleaseInfo {
     val o = JSONObject(jsonStr)
     val tag = o.optString("tag_name", "").trim()

@@ -26,7 +26,7 @@ This fork tracks upstream `TheRohit/lookout` while preserving JIDU AX6000 / Qual
    - [demo/demo.js](demo/demo.js) & [site/index.html](site/index.html): preserve subpath-safe `DEMO_BASE` routing and JIDU launch page branding.
 4. **Android App (`android/`) & Release Automation**
    - [RouterSshUpdater.kt](android/app/src/main/kotlin/io/vinaykr/lookout/data/RouterSshUpdater.kt): keep `curl` / `uclient-fetch` / `wget` fallback commands.
-   - [LookoutJsonParser.kt](android/app/src/main/kotlin/io/vinaykr/lookout/data/LookoutJsonParser.kt): keep `wan.isp` -> `wan.isp_org` fallback and schema v2 + `perf` / `channels` / `vpn` / `remote_status` / `sync_config` / `router_update` parsers.
+   - [LookoutJsonParser.kt](android/app/src/main/kotlin/io/vinaykr/lookout/data/LookoutJsonParser.kt) & [LookoutApiClient.kt](android/app/src/main/kotlin/io/vinaykr/lookout/data/LookoutApiClient.kt): keep `wan.isp` -> `wan.isp_org` fallback, `parseLatestApkRelease` APK-asset release selection, and schema v2 + `perf` / `channels` / `vpn` / `remote_status` / `sync_config` / `router_update` parsers.
 
 ## Mandatory Verification After Any Upstream Merge
 ```sh
