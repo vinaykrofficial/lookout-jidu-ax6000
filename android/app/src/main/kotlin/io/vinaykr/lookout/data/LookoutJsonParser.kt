@@ -17,6 +17,7 @@ object LookoutJsonParser {
     val syncObj = root.optJSONObject("sync") ?: JSONObject()
     val adblockObj = root.optJSONObject("adblock") ?: JSONObject()
     val adguardObj = root.optJSONObject("adguard") ?: JSONObject()
+    val ablObj = root.optJSONObject("adblock_lean") ?: JSONObject()
     val retryObj = root.optJSONObject("retry") ?: JSONObject()
 
     return LookoutState(
@@ -44,6 +45,7 @@ object LookoutJsonParser {
       syncOn = syncObj.optBoolean("on", false),
       adblock = parseAdblock(adblockObj),
       adguard = parseAdguard(adguardObj),
+      adblockLean = parseAdblockLean(ablObj),
       days = root.optStringList("days"),
       events = parseEvents(root.optJSONArray("events")),
     )
@@ -287,6 +289,7 @@ object LookoutJsonParser {
     val dnsUp = dnsObj.optJSONObject("upstream")
     val abObj = root.optJSONObject("adblock") ?: JSONObject()
     val agObj = root.optJSONObject("adguard") ?: JSONObject()
+    val ablObj = root.optJSONObject("adblock_lean") ?: JSONObject()
     val syncObj = root.optJSONObject("sync") ?: JSONObject()
     val featObj = root.optJSONObject("features") ?: JSONObject()
     val setupObj = root.optJSONObject("setup") ?: JSONObject()
@@ -389,6 +392,7 @@ object LookoutJsonParser {
         msg = abObj.optStringOrNull("msg"),
       ),
       adguard = parseAdguard(agObj),
+      adblockLean = parseAdblockLean(ablObj),
       days = root.optStringList("days"),
       events = parseEvents(root.optJSONArray("events")),
       health = healthList,
@@ -683,6 +687,84 @@ object LookoutJsonParser {
       cached = o.optInt("cached", 0),
       fwd = o.optInt("fwd", 0),
       top = parseNamedCountArray(o.optJSONArray("top")),
+    )
+  }
+
+  private fun parseAdblockLean(o: JSONObject): AdblockLeanState {
+    val listsArr = o.optJSONArray("lists")
+    val lists = if (listsArr != null) {
+      List(listsArr.length()) { i ->
+        val it = listsArr.optJSONObject(i) ?: JSONObject()
+        AdblockLeanListItem(
+          name = it.optString("name", it.optString("source", "")),
+          source = it.optString("source", ""),
+          format = it.optString("format", "raw"),
+          enabled = it.optBoolean("enabled", true),
+          ok = if (it.has("ok") && !it.isNull("ok")) it.optBoolean("ok") else null,
+          reason = it.optStringOrNull("reason"),
+          lines = it.optInt("lines", 0),
+        )
+      }
+    } else emptyList()
+    val upArr = o.optJSONArray("upstreams")
+    val ups = if (upArr != null) {
+      List(upArr.length()) { i ->
+        val u = upArr.optJSONObject(i) ?: JSONObject()
+        AdblockLeanUpstream(
+          addr = u.optString("addr", ""),
+          ms = u.optInt("ms", 0),
+          sent = u.optInt("sent", 0),
+          failed = u.optInt("failed", 0),
+        )
+      }
+    } else emptyList()
+    return AdblockLeanState(
+      installed = o.optBoolean("installed", false),
+      version = o.optString("version", ""),
+      blockset = o.optString("blockset", "01"),
+      state = o.optString("state", "stopped"),
+      active = o.optBoolean("active", false),
+      paused = o.optBoolean("paused", false),
+      busy = o.optBoolean("busy", false),
+      busyAction = o.optStringOrNull("busy_action"),
+      bootEnabled = o.optBoolean("boot_enabled", false),
+      earlyBoot = o.optBoolean("early_boot", false),
+      engine = o.optString("engine", "abl-engine"),
+      engineRunning = o.optBoolean("engine_running", false),
+      entries = o.optInt("entries", 0),
+      allowEntries = o.optInt("allow_entries", 0),
+      localBlockEntries = o.optInt("local_block_entries", 0),
+      allow = o.optStringList("allow"),
+      listsCount = o.optInt("lists_count", 0),
+      listsFailed = o.optInt("lists_failed", 0),
+      lists = lists,
+      whitelistMode = o.optBoolean("whitelist_mode", false),
+      deduplication = o.optBoolean("deduplication", true),
+      persist = o.optBoolean("persist", false),
+      updSchedule = o.optString("upd_schedule", "disable"),
+      updated = o.optLong("updated", 0L),
+      lastDuration = o.optStringOrNull("last_duration"),
+      runOk = if (o.has("run_ok") && !o.isNull("run_ok")) o.optBoolean("run_ok") else null,
+      dohBlock = o.optBoolean("doh_block", false),
+      dohBlockAvailable = o.optBoolean("doh_block_available", false),
+      encryptedDns = o.optBoolean("encrypted_dns", false),
+      encryptedDnsInstalled = o.optBoolean("encrypted_dns_installed", false),
+      encryptedDnsAvailable = o.optBoolean("encrypted_dns_available", false),
+      statsMode = o.optString("stats_mode", "off"),
+      statsStopped = o.optStringOrNull("stats_stopped"),
+      statsAvailable = o.optBoolean("stats_available", false),
+      today = if (o.has("today") && !o.isNull("today")) o.optInt("today") else null,
+      total = if (o.has("total") && !o.isNull("total")) o.optInt("total") else null,
+      cached = if (o.has("cached") && !o.isNull("cached")) o.optInt("cached") else null,
+      fwd = if (o.has("fwd") && !o.isNull("fwd")) o.optInt("fwd") else null,
+      localUs = if (o.has("local_us") && !o.isNull("local_us")) o.optInt("local_us") else null,
+      top = parseNamedCountArray(o.optJSONArray("top")),
+      topClients = parseNamedCountArray(o.optJSONArray("top_clients")),
+      upstreams = ups,
+      engineRssKb = o.optInt("engine_rss_kb", 0),
+      dnsmasqRssKb = o.optInt("dnsmasq_rss_kb", 0),
+      dohRssKb = o.optInt("doh_rss_kb", 0),
+      blocksetKb = o.optInt("blockset_kb", 0),
     )
   }
 

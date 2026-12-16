@@ -110,6 +110,13 @@ fun SettingsScreen(
     upstreams: List<String>?,
     message: String,
   ) -> Unit,
+  onAdblockLeanService: (String) -> Unit,
+  onAdblockLeanOption: (
+    dohBlock: Boolean?,
+    encryptedDns: Boolean?,
+    statsMode: String?,
+    message: String,
+  ) -> Unit,
   onAdblockToggle: (Boolean) -> Unit,
   onAdblockUpdate: () -> Unit,
   onAdblockAllow: (String, Boolean) -> Unit,
@@ -542,6 +549,168 @@ fun SettingsScreen(
               onClick = { showCustomUpstreamDialog = true },
               label = { Text("Custom…") },
             )
+          }
+        }
+      } else if (state.adblockLean.installed) {
+        val abl = state.adblockLean
+        LookoutCard {
+          SectionHeader(
+            title = "adblock-lean-plus",
+            trailing = when {
+              abl.busy -> "Busy (${abl.busyAction ?: "working"})"
+              abl.paused -> "Paused"
+              abl.active -> "Active"
+              else -> "Stopped"
+            },
+            trailingColor = when {
+              abl.active -> semantic.good
+              abl.paused || abl.busy -> semantic.warn
+              else -> semantic.mutedText
+            },
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+
+          // Service controls
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            if (abl.active) {
+              OutlinedButton(
+                onClick = { onAdblockLeanService("pause") },
+                enabled = !adBusy && !abl.busy,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+              ) { Text("Pause") }
+              OutlinedButton(
+                onClick = { onAdblockLeanService("restart") },
+                enabled = !adBusy && !abl.busy,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+              ) { Text("Restart") }
+              OutlinedButton(
+                onClick = { onAdblockLeanService("stop") },
+                enabled = !adBusy && !abl.busy,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+              ) { Text("Stop") }
+            } else if (abl.paused) {
+              Button(
+                onClick = { onAdblockLeanService("resume") },
+                enabled = !adBusy && !abl.busy,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+              ) { Text("Resume") }
+              OutlinedButton(
+                onClick = { onAdblockLeanService("stop") },
+                enabled = !adBusy && !abl.busy,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+              ) { Text("Stop") }
+            } else {
+              Button(
+                onClick = { onAdblockLeanService("start") },
+                enabled = !adBusy && !abl.busy,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) { Text("Start adblock-lean-plus") }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          if (adBusy || abl.busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(8.dp))
+          }
+
+          KeyValueRow("Version / Engine", "${abl.version.ifBlank { "installed" }} • ${abl.engine}")
+          KeyValueRow("Blocked / Allowed", "${abl.entries} domains • ${abl.allowEntries} allowed")
+          KeyValueRow(
+            "Subscriptions",
+            "${abl.listsCount} lists" + if (abl.listsFailed > 0) " (${abl.listsFailed} failed)" else "",
+          )
+          val memSummary = buildList {
+            if (abl.engineRssKb > 0) add("Filter ${abl.engineRssKb / 1024} MB")
+            if (abl.dnsmasqRssKb > 0) add("dnsmasq ${abl.dnsmasqRssKb / 1024} MB")
+            if (abl.dohRssKb > 0) add("DoH ${abl.dohRssKb / 1024} MB")
+            if (abl.blocksetKb > 0) add("Index ${abl.blocksetKb / 1024} MB")
+          }.joinToString(" • ").ifBlank { "—" }
+          KeyValueRow("Memory / Index", memSummary)
+          val optSummary = buildList {
+            add(if (abl.persist) "Flash persist" else "RAM only")
+            if (abl.deduplication) add("Dedup")
+            if (abl.whitelistMode) add("Whitelist")
+            add(if (abl.bootEnabled) "Boot on" else "Boot off")
+          }.joinToString(" • ")
+          KeyValueRow("Options", optSummary)
+          KeyValueRow(
+            "Last updated",
+            if (abl.updated > 0) Formatters.ago(abl.updated) + (abl.lastDuration?.let { " ($it)" } ?: "") else "—",
+          )
+          KeyValueRow("Auto-update schedule", abl.updSchedule.ifBlank { "disable" })
+          if (abl.today != null || abl.total != null) {
+            KeyValueRow("Blocked / DNS today", "${abl.today ?: 0} / ${abl.total ?: 0} (${abl.cached ?: 0} cached)")
+          }
+          if (abl.localUs != null) {
+            KeyValueRow("Filter answer latency", "${abl.localUs} µs")
+          }
+
+          Spacer(modifier = Modifier.height(6.dp))
+          HorizontalDivider(color = semantic.cardBorder)
+          Spacer(modifier = Modifier.height(6.dp))
+
+          if (abl.dohBlockAvailable) {
+            ToggleSettingRow("Block DoH / DoT bypass", abl.dohBlock, !adBusy && !abl.busy) {
+              onAdblockLeanOption(it, null, null, if (it) "DoH bypass blocking enabled" else "DoH bypass blocking disabled")
+            }
+          }
+          if (abl.encryptedDnsAvailable) {
+            ToggleSettingRow("Encrypted upstream DNS (DoH)", abl.encryptedDns, !adBusy && !abl.busy) {
+              onAdblockLeanOption(null, it, null, if (it) "Encrypted DoH DNS enabled" else "Encrypted DoH DNS disabled")
+            }
+          }
+
+          if (abl.statsAvailable) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text("Filter statistics & query log", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              listOf("off" to "Off", "counts" to "Counts", "log" to "Query Log").forEach { (mode, label) ->
+                FilterChip(
+                  selected = abl.statsMode == mode,
+                  enabled = !adBusy && !abl.busy,
+                  onClick = { onAdblockLeanOption(null, null, mode, "Statistics mode set to $label") },
+                  label = { Text(label) },
+                )
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+              onClick = { onAdblockLeanService("update") },
+              enabled = !adBusy && !abl.busy,
+              modifier = Modifier.weight(1f),
+            ) { Text(if (abl.busy) "Updating…" else "Update Lists") }
+            OutlinedButton(
+              onClick = { showAllowDomainDialog = true },
+              modifier = Modifier.weight(1f),
+            ) { Text("Allow Domain") }
+          }
+
+          if (abl.allow.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            abl.allow.forEach { dom ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(dom, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onAdblockAllow(dom, false) }) { Text("Block") }
+              }
+            }
           }
         }
       } else {

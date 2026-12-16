@@ -24,7 +24,7 @@ local EMPTY_WAIT = { 300, 900, 3600 }
 local offer, offer_at, sized_at = nil, -1e9, -1e9
 local function adguard_offer(t, s)
   if ONESHOT or L.cfg.topology == "ap" then return nil end
-  if s.engine == "adguard" then return nil end
+  if s.engine == "adguard" or (L.adblock_lean and L.adblock_lean.installed) then return nil end
   local AG = require "lookout.adguard_setup"
   if t - offer_at < 600 then
     -- free memory changes by the minute: read it every time (the other checks every 10 minutes).
@@ -49,21 +49,27 @@ local function adguard_offer(t, s)
   return offer
 end
 local function adblock_tick(t)
+  local abl = L.adblock_lean
+  local abl_on = abl and abl.installed
   local s = L.probes.adblock:status() or { on = false, allow = {} }
-  -- an install set up before the list was in dnsmasq's config: wire it once, when it is on
-  if not wired and not ONESHOT and s.on and L.probes.adblock.wire then wired = true; pcall(L.probes.adblock.wire, L.probes.adblock) end
+  -- an install set up before the list was in dnsmasq's config: wire it once, when it is on (unless adblock-lean-plus owns filtering)
+  if not wired and not ONESHOT and not abl_on and s.on and L.probes.adblock.wire then wired = true; pcall(L.probes.adblock.wire, L.probes.adblock) end
   local top = {}
   for d, n in pairs(Days.DAY.blk or {}) do top[#top + 1] = { d, n } end
   table.sort(top, function(a, b) return a[2] > b[2] end); while #top > 10 do table.remove(top) end
-  local upd = s.updated
+  if abl_on and type(abl.top) == "table" and #abl.top > 0 and #top == 0 then top = abl.top end
+  local upd = abl_on and (abl.updated or s.updated) or s.updated
   M.st = s
   if not sys.replay and not ONESHOT and L.cfg.topology ~= "ap" and t - up_at >= 60 then
     up_at = t
     local ok, u = pcall(require("lookout.dns_provider").read, L.cfg)
     if ok then M.upstream = u end
   end
-  M.ab = { on = s.on, count = s.count or 0, updated = upd, busy = s.busy,
-         msg = s.msg, allow = s.allow, today = P.today.blocked or 0, top = top, adguard = adguard_offer(t, s) }
+  local today_blk = abl_on and (abl.today or P.today.blocked or 0) or (P.today.blocked or 0)
+  M.ab = { on = abl_on and abl.active or s.on, count = abl_on and (abl.entries or 0) or (s.count or 0), updated = upd,
+         busy = abl_on and abl.busy or s.busy, msg = s.msg, allow = abl_on and (abl.allow or {}) or s.allow,
+         today = today_blk, top = top, adguard = adguard_offer(t, s),
+         engine = abl_on and "adblock-lean-plus" or s.engine }
   -- AdGuard Home keeps its lists in RAM on OpenWrt but their dates in its settings: after a
   -- reboot it has no rules yet looks fresh, and its own retry at boot (before the WAN is up)
   -- fails, then waits a day. Empty lists are asked for again after 5, 15, then every 60 minutes
@@ -71,7 +77,7 @@ local function adblock_tick(t)
   local empty = s.engine == "adguard" and s.lists and #s.lists > 0 and s.count == 0
   if not empty then empty_n = 0 end
   local wait = empty and (EMPTY_WAIT[math.max(empty_n, 1)] or EMPTY_WAIT[#EMPTY_WAIT]) or 1800
-  if M.ab.on and not M.ab.busy and s.managed ~= false and not ONESHOT and t - ab_try > wait and
+  if not abl_on and M.ab.on and not M.ab.busy and s.managed ~= false and not ONESHOT and t - ab_try > wait and
      (empty or not upd or t - upd > 172800 or (t - upd > 72000 and sys.date("%H") == "04")) then
     ab_try = t; if empty then empty_n = empty_n + 1 end
     L.probes.adblock:update()

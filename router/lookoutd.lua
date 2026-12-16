@@ -170,6 +170,7 @@ L.find_isp = isp_auto   -- (for step(), through L: Lua 5.1 allows a function 60 
 L.pick_wan = function(tp) return require("lookout.probes.net_ubus").isp_wan(tp) or (type(tp) == "table" and tp.wan) or nil end
 L.is_vpn_wan = function(w) return require("lookout.probes.net_ubus").is_vpn_wan(w) end
 L.jag = require "lookout.jidu_adguard"
+L.abl = require "lookout.adblock_lean"
 
 
 -- the doctor picks one probe per domain (plan section 4) and says what this router can report;
@@ -203,6 +204,7 @@ local SP, NP, WIFI, HN, FW = PR.system, PR.net, PR.wifi, PR.hosts, PR.fw
 local EVERY = not AP and NP.read_topology ~= nil
 local HOLD4 = 600   -- seconds a device keeps its IPv4 address as its key after the entry goes (IPv6 still seen)
 local lastdoc = now()
+L.HOLD4 = HOLD4
 L.loaded = {}
 local function load_checked(p, key, cur)
   local t, why = sys.loadjson_checked(p)
@@ -638,7 +640,7 @@ local function step()
       if h then h.ip, h.t, h.net = ip, t, netof[mac] else held[mac] = { ip = ip, t = t, net = netof[mac] } end
     end
     for mac, h in pairs(held) do
-      if t - h.t > HOLD4 then held[mac] = nil
+      if t - h.t > L.HOLD4 then held[mac] = nil
       elseif not mac2ip[mac] and seen6[mac] and not ip2mac[h.ip] then
         mac2ip[mac] = h.ip; ip2mac[h.ip] = mac; netof[mac] = h.net
       end
@@ -917,6 +919,10 @@ local function step()
     if L.jag and not sys.replay and not ONESHOT and (tickn % 2 == 0 or not L.adguard) then
       local ok, ag = pcall(L.jag.read_live)
       if ok then L.adguard = ag end
+    end
+    if L.abl and not sys.replay and not ONESHOT and (tickn % 2 == 0 or not L.adblock_lean) then
+      local ok, abl = pcall(L.abl.read_live, RUN)
+      if ok then L.adblock_lean = abl end
     end
     local lk = lk_
     local state = N.build(L, { t = t, interval_s = live_ and TICK or IDLE, up_s = up_s, cpu_pct = cpu_pct, sample = smp,

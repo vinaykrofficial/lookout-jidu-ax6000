@@ -613,6 +613,8 @@ const jiduAd = () => {
   const a = D && D.adblock || {};
   return (!a.managed && D && D.adguard && D.adguard.installed) ? D.adguard : null;
 };
+const ablAd = () => (!jiduAd() && D && D.adblock_lean && D.adblock_lean.installed) ? D.adblock_lean : null;
+const ablKb = kb => kb >= 1024 ? (kb / 1024).toFixed(kb >= 10240 ? 0 : 1) + ' MB' : kb + ' KB';
 const agUpKey = ups => {
   const s = (ups || []).join(' ');
   if (s.includes('adguard-dns.com')) return 'adguard_doh';
@@ -654,6 +656,58 @@ function drawAdSettings() {
     put('allowNone', 'Custom allow rules are configured inside AdGuard Home.');
     return;
   }
+  const abl = ablAd();
+  if (abl) {
+    offCard($('adOn2').closest('.card2'), 'adblock-lean-plus', '', apOff('adblock'));
+    offCard($('allowForm').closest('.card2'), 'Allowed domains', '', apOff('adblock'));
+    $('adOn2').checked = !!abl.active; $('adOn2').disabled = !!abl.busy;
+    $('allowForm').hidden = false;
+    const queries = abl.total || (D.dns.today && D.dns.today.queries) || 0;
+    const blocked = abl.today != null ? abl.today : ((D.adblock && D.adblock.blocked_today) || 0);
+    const pct = queries ? blocked / queries * 100 : 0;
+    if (abl.busy) put('sAdTop', `<div class="xstat"><div class="xbig xstate">Working</div><div class="sub">Running action: ${esc(abl.busy_action || 'updating lists')}…</div></div>`);
+    else if (abl.paused) put('sAdTop', `<div class="xstat"><div class="xbig xstate">Paused</div><div class="sub">Ad blocking is paused (${(abl.entries || 0).toLocaleString()} domains in standby).</div></div>`);
+    else if (!abl.active) put('sAdTop', `<div class="xstat"><div class="xbig xstate">Stopped</div><div class="sub">No blocklist loaded. Start or update lists below.</div></div>`);
+    else put('sAdTop', `<div class="duo"><div class="xstat"><div class="k">${abl.stats_mode !== 'off' || blocked > 0 ? 'Blocked today' : 'Status'}</div><div class="xbig">${abl.stats_mode !== 'off' || blocked > 0 ? blocked.toLocaleString() : 'Active'}</div><div class="sub">${queries ? `${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of ${queries.toLocaleString()} lookups` : `${esc(abl.engine || 'abl-engine')}${abl.local_us ? ` · ${abl.local_us} µs local` : ''}`}</div></div><div class="xstat"><div class="k">Blocked domains</div><div class="xbig">${(abl.entries || 0).toLocaleString()}</div><div class="sub">${abl.lists_count || 0} lists · ${(abl.allow_entries || 0).toLocaleString()} allowed</div></div></div>`);
+    const swRow = (k, label, val, note) => `<div><span class="k">${label}</span><span class="v">${note ? `<span class="dim">${esc(note)}</span>` : ''}<span class="swst${val ? '' : ' dimv'}">${val ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" data-ablset="${k}" role="switch" aria-label="${label}"${val ? ' checked' : ''}${abl.busy ? ' disabled' : ''}><i aria-hidden="true"></i></label></span></div>`;
+    const stKind = abl.busy ? 'wait' : abl.active ? 'ok' : 'drop';
+    const stText = abl.busy ? `Busy (${abl.busy_action || 'working'})` : abl.paused ? 'Paused' : abl.active ? 'Active' : 'Stopped';
+    const memParts = [];
+    if (abl.engine_rss_kb) memParts.push(`Filter ${ablKb(abl.engine_rss_kb)}`);
+    if (abl.dnsmasq_rss_kb) memParts.push(`dnsmasq ${ablKb(abl.dnsmasq_rss_kb)}`);
+    if (abl.doh_rss_kb) memParts.push(`DoH ${ablKb(abl.doh_rss_kb)}`);
+    if (abl.blockset_kb) memParts.push(`Index ${ablKb(abl.blockset_kb)}`);
+    const srvBtns = abl.busy ? '' : (abl.active
+      ? `<button class="btn2 ghost" data-ablsrv="pause">Pause</button><button class="btn2 ghost" data-ablsrv="restart">Restart</button><button class="btn2 ghost" data-ablsrv="stop">Stop</button>`
+      : abl.paused
+        ? `<button class="btn2 ghost" data-ablsrv="resume">Resume</button><button class="btn2 ghost" data-ablsrv="stop">Stop</button>`
+        : `<button class="btn2 ghost" data-ablsrv="start">Start</button>`);
+    const stMode = abl.stats_mode || 'off';
+    const failTxt = abl.lists_failed ? ` (${abl.lists_failed} failed)` : '';
+    const flagsTxt = [abl.persist ? 'Persist on flash' : 'RAM only', abl.deduplication ? 'Dedup' : null, abl.whitelist_mode ? 'Whitelist mode' : null, abl.boot_enabled ? 'Boot' : 'Boot off'].filter(Boolean).join(' · ');
+    const upTxt = (abl.upstreams || []).slice(0, 3).map(u => `${esc(u.addr)} (${u.ms} ms)`).join(' · ');
+    put('sAdKv', `<div><span class="k">Service</span><span class="v">${sSt(stKind, stText)}${srvBtns}</span></div>`
+      + sRow('Version &amp; Engine', `<span>${esc(abl.version || 'adblock-lean-plus')} · ${esc(abl.engine || 'abl-engine')}</span>`)
+      + sRow('Options', `<span>${esc(flagsTxt)}</span>`)
+      + (memParts.length ? sRow('Router memory', `<span>${esc(memParts.join(' · '))}</span>`) : '')
+      + sRow('Subscriptions', `<span>${abl.lists_count || 0} lists${esc(failTxt)}</span>`)
+      + `<div><span class="k">List updated</span><span class="v"><span${abl.updated && !abl.busy ? '' : ' class="dimv"'}>${abl.busy ? 'Updating' : abl.updated ? esc(ago(abl.updated) + (abl.last_duration ? ' (' + abl.last_duration + ')' : '')) : 'Not yet'}</span><button class="btn2 ghost" data-ablsrv="update"${abl.busy ? ' disabled' : ''}>Update lists</button></span></div>`
+      + sRow('Auto-update schedule', `<span class="tnum">${esc(abl.upd_schedule && abl.upd_schedule !== 'disable' ? abl.upd_schedule : 'Disabled')}</span>`)
+      + (abl.doh_block_available ? swRow('doh_block', 'Block DoH / DoT bypass', !!abl.doh_block) : '')
+      + (abl.encrypted_dns_available ? swRow('encrypted_dns', 'Encrypted upstream DNS (DoH)', !!abl.encrypted_dns, abl.encrypted_dns_installed ? 'https-dns-proxy' : '') : '')
+      + (abl.stats_available ? `<div><span class="k">Filter statistics &amp; log</span><span class="v"><select class="ssel" id="ablStatsMode" aria-label="Filter statistics mode"${abl.busy ? ' disabled' : ''}>`
+        + `<option value="off"${stMode === 'off' ? ' selected' : ''}>Off (no log)</option>`
+        + `<option value="counts"${stMode === 'counts' ? ' selected' : ''}>Counts &amp; top lists</option>`
+        + `<option value="log"${stMode === 'log' ? ' selected' : ''}>Full query log</option>`
+        + `</select></span></div>` : '')
+      + (upTxt ? sRow('Upstream latency', `<span>${upTxt}</span>`) : ''));
+    put('sAdMsg', abl.stats_stopped ? `Statistics stopped: ${esc(abl.stats_stopped)}` : '');
+    const l = abl.allow || [];
+    put('alNote', l.length ? `${plural(l.length, 'domain')}, never blocked` : 'never blocked');
+    put('allowList', l.map(d => `<li><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><button class="btn2 ghost" data-unallow="${esc(d)}" aria-label="Block ${esc(d)} again">Block again</button></li>`).join(''));
+    $('allowList').hidden = !l.length; $('allowNone').hidden = !!l.length; put('allowNone', 'None yet.');
+    return;
+  }
   const a = adState(), q = D.dns.today;
   offCard($('adOn2').closest('.card2'), 'Ad blocker', a ? '' : D.why('adblock'), apOff('adblock')); offCard($('allowForm').closest('.card2'), 'Allowed domains', a ? '' : D.why('adblock'), apOff('adblock'));
   if (!a) return;
@@ -687,6 +741,14 @@ async function toggleAd(on) {
     catch (f) { failed(f, "Couldn't update AdGuard Home."); }
     return;
   }
+  const abl = ablAd();
+  if (abl) {
+    const act = on ? (abl.paused ? 'resume' : 'start') : 'pause';
+    abl.active = on; abl.paused = !on; drawAd(); drawAdSettings();
+    try { await call('x', 'adblock_lean_service', { action: act }); toast(on ? 'adblock-lean-plus resumed' : 'adblock-lean-plus paused'); }
+    catch (f) { failed(f, "Couldn't update adblock-lean-plus."); }
+    return;
+  }
   adPend.on = on; adPend.at = Date.now(); drawAd(); drawAdSettings();
   try { await call('x', 'adblock', { on }); toast(on ? 'Ad blocker turned on' : 'Ad blocker turned off'); }
   catch (f) { adPend.on = null; failed(f, "Couldn't change the ad blocker."); }
@@ -694,11 +756,15 @@ async function toggleAd(on) {
 }
 const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 async function allowDomain(d, allow) {
-  const a = D.adblock || {};
+  const a = D.adblock || {}, abl = D.adblock_lean;
   try {
     await call('x', 'adblock_allow', { domain: d, allow });
     a.allow = (a.allow || []).filter(x => x !== d).concat(allow ? [d] : []);
     if (allow) a.top = (a.top || []).filter(x => x[0] !== d);
+    if (abl) {
+      abl.allow = (abl.allow || []).filter(x => x !== d).concat(allow ? [d] : []);
+      abl.allow_entries = abl.allow.length;
+    }
     toast(allow ? `${d} is allowed` : `${d} is blocked again`);
   } catch (f) { failed(f); }
   drawAd(); drawAdSettings();
@@ -1025,6 +1091,54 @@ function drawAd() {
       put('adList', list); $('adList').hidden = false;
     }
     put('adDuo', `<div class="xstat"><div class="k">Lookups today</div><div class="xbig">${queries.toLocaleString()}</div></div><div class="xstat"><div class="k">Answered from cache</div><div class="xbig">${cached + fwd ? Math.round(cached / (cached + fwd) * 100) + '%' : '—'}</div></div>`);
+    return;
+  }
+  const abl = ablAd();
+  if (abl) {
+    const a = adState() || {}, q = D.dns.today;
+    if (offCard('cardA', 'adblock-lean-plus', '', apOff('adblock'))) return;
+    $('adH').textContent = 'adblock-lean-plus';
+    $('adOn').checked = !!abl.active; $('adOn').disabled = !!abl.busy;
+    const queries = abl.total || (q && q.queries) || 0;
+    const blocked = abl.today != null ? abl.today : (a.blocked_today || 0);
+    const cached = abl.cached != null ? abl.cached : ((q && q.cached) || 0);
+    const fwd = abl.fwd != null ? abl.fwd : ((q && q.forwarded) || 0);
+    const top = (abl.top && abl.top.length) ? abl.top : (a.top || []);
+    $('adBig').classList.toggle('xstate', !abl.active || !!abl.busy);
+    if (abl.busy) {
+      put('adBig', 'Working');
+      put('adSub', `Running ${esc(abl.busy_action || 'update')} · ${(abl.entries || 0).toLocaleString()} domains · <a href="#sAd" data-view="settings">Settings</a>`);
+      put('adList', ''); $('adList').hidden = true;
+    } else if (abl.paused) {
+      put('adBig', 'Paused');
+      put('adSub', `Filtering paused · ${(abl.entries || 0).toLocaleString()} domains loaded · <a href="#sAd" data-view="settings">Settings</a>`);
+      put('adList', ''); $('adList').hidden = true;
+    } else if (!abl.active) {
+      put('adBig', 'Stopped');
+      put('adSub', `adblock-lean-plus is stopped · <a href="#sAd" data-view="settings">Settings</a>`);
+      put('adList', ''); $('adList').hidden = true;
+    } else {
+      const pct = queries ? blocked / queries * 100 : 0;
+      const showCount = abl.stats_mode !== 'off' || blocked > 0;
+      put('adBig', showCount ? blocked.toLocaleString() : (abl.entries || 0).toLocaleString());
+      const badges = [
+        abl.engine === 'abl-engine' ? 'abl-engine' : 'dnsmasq',
+        `${abl.lists_count || 0} lists`,
+        abl.doh_block ? 'DoH blocked' : null,
+        abl.encrypted_dns ? 'DoH upstream' : null,
+      ].filter(Boolean).join(' · ');
+      put('adSub', (showCount
+        ? `blocked today${blocked && queries ? `, ${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of lookups` : ''} · ${esc(badges)}`
+        : `domains blocked · ${esc(badges)}`) + ` · <a href="#sAd" data-view="settings">Settings</a>`);
+      const list = top.slice(0, 5).map(([d, c]) => `<div><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><span class="v">${Number(c).toLocaleString()}</span><button class="btn2 ghost" data-allow="${esc(d)}" aria-label="Allow ${esc(d)}">Allow</button></div>`).join('')
+        || (abl.stats_mode === 'off'
+          ? ((abl.lists || []).filter(x => x.enabled).slice(0, 4).map(x => `<div><span class="dm" data-tip="${esc(x.source || x.name)}">${esc(x.name)}</span><span class="v">${x.lines ? Number(x.lines).toLocaleString() : (x.ok === false ? 'failed' : 'active')}</span></div>`).join(''))
+          : '<div><span class="note">Nothing blocked yet today.</span></div>');
+      put('adList', list); $('adList').hidden = !list;
+    }
+    const rightK = (cached + fwd > 0 || abl.stats_mode !== 'off') ? 'Answered from cache' : 'Filter memory';
+    const rightV = (cached + fwd > 0) ? (Math.round(cached / (cached + fwd) * 100) + '%') : (abl.stats_mode !== 'off' ? '0%' : (abl.engine_rss_kb ? ablKb(abl.engine_rss_kb) : '—'));
+    put('adDuo', `<div class="xstat"><div class="k">${queries || abl.stats_mode !== 'off' ? 'Lookups today' : 'Blocklist domains'}</div><div class="xbig">${queries || abl.stats_mode !== 'off' ? queries.toLocaleString() : (abl.entries || 0).toLocaleString()}</div></div><div class="xstat"><div class="k">${rightK}</div><div class="xbig">${esc(rightV)}</div></div>`);
     return;
   }
   const a = adState(), q = D.dns.today;
@@ -2402,6 +2516,7 @@ document.addEventListener('click', e => {
   if (t.closest('#agDrop')) return agDrop();
   if (t.closest('#agPass')) return agPass();
   const agSrv = t.closest('[data-agsrv]'); if (agSrv) { const action = agSrv.dataset.agsrv; return call('x', 'adguard_service', { action }).then(() => toast(`AdGuard Home ${action}ed`), f => failed(f, 'Service action failed.')); }
+  const ablSrv = t.closest('[data-ablsrv]'); if (ablSrv) { const action = ablSrv.dataset.ablsrv; return call('x', 'adblock_lean_service', { action }).then(() => toast(`adblock-lean-plus: ${action}`), f => failed(f, 'adblock-lean-plus action failed.')); }
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
@@ -2425,6 +2540,10 @@ document.addEventListener('change', e => {
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
   if (t.dataset.agset) { const k = t.dataset.agset, v = t.checked; if (D && D.adguard) D.adguard[k] = v; drawAd(); drawAdSettings();
     return call('x', 'adguard_settings', { [k]: v }).then(() => toast(`AdGuard ${k} ${v ? 'enabled' : 'disabled'}`), f => failed(f, "Couldn't update AdGuard Home.")); }
+  if (t.dataset.ablset) { const k = t.dataset.ablset, v = t.checked; if (D && D.adblock_lean) D.adblock_lean[k] = v; drawAd(); drawAdSettings();
+    return call('x', 'adblock_lean_settings', { [k]: v }).then(() => toast(`adblock-lean-plus updated`), f => failed(f, "Couldn't update adblock-lean-plus.")); }
+  if (t.id === 'ablStatsMode') { const m = t.value; if (D && D.adblock_lean) D.adblock_lean.stats_mode = m; drawAd(); drawAdSettings();
+    return call('x', 'adblock_lean_settings', { stats_mode: m }).then(() => toast(`Filter statistics set to ${m}`), f => failed(f, "Couldn't change statistics mode.")); }
   if (t.id === 'agUpPreset' && AG_PRESETS[t.value]) { const p = AG_PRESETS[t.value];
     return call('x', 'adguard_settings', { upstreams: p.urls }).then(() => toast(`Upstream DNS set to ${p.label}`), f => failed(f, "Couldn't update Upstream DNS.")); }
   if (t.id === 'sitesOn') return setSites(t.checked);

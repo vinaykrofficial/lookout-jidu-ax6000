@@ -886,6 +886,9 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
     val state = _ui.value.state ?: return
     if (state.adguard.installed) {
       updateAdguardOption(protection = enable, message = if (enable) "AdGuard protection resumed" else "AdGuard protection paused")
+    } else if (state.adblockLean.installed) {
+      val act = if (enable) (if (state.adblockLean.paused) "resume" else "start") else "pause"
+      adblockLeanService(act)
     } else {
       val cur = _ui.value
       _ui.update { it.copy(adBusy = true) }
@@ -897,6 +900,47 @@ class LookoutViewModel(application: Application) : AndroidViewModel(application)
         } catch (e: Exception) {
           _ui.update { it.copy(adBusy = false, bannerMessage = "Ad blocker failed: ${e.message}") }
         }
+      }
+    }
+  }
+
+  fun adblockLeanService(action: String) {
+    val cur = _ui.value
+    if (cur.adBusy) return
+    _ui.update { it.copy(adBusy = true) }
+    viewModelScope.launch {
+      try {
+        api.adblockLeanService(cur.routerUrl, cur.accessKey, action)
+        pollOnce()
+        _ui.update { it.copy(adBusy = false, bannerMessage = "adblock-lean-plus: $action") }
+      } catch (e: Exception) {
+        _ui.update { it.copy(adBusy = false, bannerMessage = "adblock-lean-plus $action failed: ${e.message}") }
+      }
+    }
+  }
+
+  fun updateAdblockLeanOption(
+    dohBlock: Boolean? = null,
+    encryptedDns: Boolean? = null,
+    statsMode: String? = null,
+    message: String = "adblock-lean-plus updated",
+  ) {
+    val cur = _ui.value
+    if (cur.adBusy) return
+    _ui.update { it.copy(adBusy = true) }
+    viewModelScope.launch {
+      try {
+        api.updateAdblockLeanSettings(
+          baseUrl = cur.routerUrl,
+          accessKey = cur.accessKey,
+          dohBlock = dohBlock,
+          encryptedDns = encryptedDns,
+          statsMode = statsMode,
+        )
+        pollOnce()
+        _ui.update { it.copy(adBusy = false, bannerMessage = message) }
+      } catch (e: Exception) {
+        _ui.update { it.copy(adBusy = false, bannerMessage = "adblock-lean-plus update failed: ${e.message}") }
       }
     }
   }

@@ -601,6 +601,7 @@ function upgrade(v) {
     dns: { logging: q.logging, today: { queries: q.today, cached: q.cached, forwarded: q.fwd, failed: q.fail }, apps: q.apps },
     adblock: ab,
     adguard: v.adguard,
+    adblock_lean: v.adblock_lean,
     history: { h1: h.h1, d1: h.d1, w1: h.w1, m1: h.m1, totals: Object.fromEntries(Object.entries(obj(h.tot)).map(([k, t]) => [k, { rx_bytes: t.rx, tx_bytes: t.tx, wifi_bytes: t.w, span_s: t.span }])) },
     feed: v.feed, days: v.days, events: v.events, sync: v.sync,
     vendor: r.ssh ? { ssh_guard: { ...r.ssh, firmware: r.ssh.sw } } : {}
@@ -1014,6 +1015,7 @@ function load(raw) {
       engine: str(ab.engine) || 'hosts', lists: arr(ab.lists).filter(x => typeof x === 'string'), link: str(ab.link), extra_list: ab.extra_list === true, rss: num(ab.rss_bytes),
       adguard: ab.adguard && typeof ab.adguard === 'object' ? { can: !!ab.adguard.can, why: str(ab.adguard.why), download: num(ab.adguard.download_bytes), installed: num(ab.adguard.installed_bytes), free: num(ab.adguard.free_bytes), mem: num(ab.adguard.mem_bytes), memFree: num(ab.adguard.mem_free_bytes), memNeed: num(ab.adguard.mem_need_bytes) || 125829120 } : null },
     adguard: raw.adguard && typeof raw.adguard === 'object' ? raw.adguard : null,
+    adblock_lean: raw.adblock_lean && typeof raw.adblock_lean === 'object' ? raw.adblock_lean : null,
     feed: arr(raw.feed), days: arr(raw.days),
     events: arr(raw.events).filter(e => Array.isArray(e) && num(e[0]) != null && str(e[1]) && str(e[2])).map(e => ({ ts: e[0], who: e[1], kind: e[2], text: evText(String(e[3] ?? ''), e[1], obj(raw.setup).topology === 'ap', obj(raw.uplink).kind === 'bridge') })),
     history: { h1: series(h.h1), d1: series(h.d1), w1: series(h.w1), m1: series(h.m1),

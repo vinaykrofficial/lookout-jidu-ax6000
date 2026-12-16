@@ -247,6 +247,26 @@ class LookoutApiClient {
     request(baseUrl, accessKey, "adguard_service", method = "POST", body = payload, timeoutMs = 25_000)
   }
 
+  suspend fun adblockLeanService(baseUrl: String, accessKey: String, action: String) {
+    val payload = JSONObject().put("action", action)
+    request(baseUrl, accessKey, "adblock_lean_service", method = "POST", body = payload, timeoutMs = 25_000)
+  }
+
+  suspend fun updateAdblockLeanSettings(
+    baseUrl: String,
+    accessKey: String,
+    dohBlock: Boolean? = null,
+    encryptedDns: Boolean? = null,
+    statsMode: String? = null,
+  ) {
+    val payload = JSONObject().apply {
+      dohBlock?.let { put("doh_block", it) }
+      encryptedDns?.let { put("encrypted_dns", it) }
+      statsMode?.let { put("stats_mode", it) }
+    }
+    request(baseUrl, accessKey, "adblock_lean_settings", method = "POST", body = payload, timeoutMs = 25_000)
+  }
+
   suspend fun updateAdguardSettings(
     baseUrl: String,
     accessKey: String,

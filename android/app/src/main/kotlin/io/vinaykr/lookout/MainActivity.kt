@@ -299,6 +299,8 @@ private fun LookoutApp(vm: LookoutViewModel) {
                   routerUpdateChecking = ui.routerUpdateChecking,
                   onAdguardService = vm::adguardService,
                   onAdguardToggle = vm::updateAdguardOption,
+                  onAdblockLeanService = vm::adblockLeanService,
+                  onAdblockLeanOption = vm::updateAdblockLeanOption,
                   onAdblockToggle = vm::toggleAdProtection,
                   onAdblockUpdate = vm::updateAdblockLists,
                   onAdblockAllow = vm::setAdblockAllow,

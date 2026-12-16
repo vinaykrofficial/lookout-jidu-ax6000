@@ -55,6 +55,8 @@ function M.parse_line(line)
   end
   if line:find("query[", 1, true) then return { kind = "other" } end
   local bd = line:match("adblock%.hosts (%S+) is 0%.0%.0%.0")
+    or line:match("abl%-blockset[^ ]* (%S+) is 0%.0%.0%.0")
+    or line:match("config (%S+) is NXDOMAIN")
   if bd then return { kind = "blocked", name = bd:lower(), value = "0.0.0.0" } end
   local k, d2, ans = line:match(" (%a+) (%S+) is (%S+)")
   if k == "reply" or k == "cached" then

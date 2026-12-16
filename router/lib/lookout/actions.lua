@@ -127,6 +127,14 @@ function K.ag_action(v)
   if v == "start" or v == "stop" or v == "restart" then return v end
   return nil, "action"
 end
+function K.abl_action(v)
+  if v == "start" or v == "stop" or v == "restart" or v == "pause" or v == "resume" or v == "enable" or v == "disable" or v == "update" then return v end
+  return nil, "action"
+end
+function K.abl_stats_mode(v)
+  if v == "off" or v == "counts" or v == "log" then return v end
+  return nil, "stats_mode"
+end
 function K.upstreams(v)
   if type(v) ~= "table" or #v > 16 then return nil, "upstreams" end
   local out = {}
@@ -176,6 +184,8 @@ M.COMMANDS = {
   adguard_drop_list = { args = {} },
   adguard_service = { args = { action = "ag_action" } },
   adguard_settings = { args = { protection = "bool?", filtering = "bool?", safebrowsing = "bool?", parental = "bool?", safesearch = "bool?", querylog = "bool?", upstreams = "upstreams?" } },
+  adblock_lean_service = { args = { action = "abl_action" } },
+  adblock_lean_settings = { args = { doh_block = "bool?", encrypted_dns = "bool?", stats_mode = "abl_stats_mode?", allow_domain = "domain?", allow = "bool?" } },
   dns_provider = { args = { provider = "dns_provider" } },
   -- Settings › Updates "Check now": `lookout update check` (update.lua) in its own process; the
   -- page waits for the answer, the same document as op=update
@@ -365,6 +375,15 @@ function M.new(ctx)
 
   function H.adblock(a)
     if ap() then return nil, AP_MODE end
+    local ABL = require("lookout.adblock_lean")
+    if ABL.installed() then
+      local cur = ABL.read_live(RUN)
+      local act = a.on and ((cur and cur.paused) and "resume" or "start") or "pause"
+      local r, why = ABL.service(act, RUN)
+      if not r then return nil, why end
+      touch()
+      return { ok = true, on = a.on }
+    end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     local ok, why = ab:set(a.on)
@@ -375,6 +394,12 @@ function M.new(ctx)
 
   function H.adblock_update()
     if ap() then return nil, AP_MODE end
+    local ABL = require("lookout.adblock_lean")
+    if ABL.installed() then
+      local r, why = ABL.service("update", RUN)
+      if not r then return nil, why end
+      return r
+    end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     ab:update()
@@ -448,6 +473,14 @@ function M.new(ctx)
     if ap() then return nil, AP_MODE end
     return require("lookout.jidu_adguard").set_settings(a, RUN)
   end
+  function H.adblock_lean_service(a)
+    if ap() then return nil, AP_MODE end
+    return require("lookout.adblock_lean").service(a.action, RUN)
+  end
+  function H.adblock_lean_settings(a)
+    if ap() then return nil, AP_MODE end
+    return require("lookout.adblock_lean").set_settings(a, RUN)
+  end
   function H.dns_provider(a)
     if ap() then return nil, AP_MODE end
     local r, why = require("lookout.dns_provider").apply({ cfg = cfg, base = BASE, data = DATA, run = RUN }, a.provider)
@@ -458,6 +491,12 @@ function M.new(ctx)
 
   function H.adblock_allow(a)
     if ap() then return nil, AP_MODE end
+    local ABL = require("lookout.adblock_lean")
+    if ABL.installed() then
+      local r, why = ABL.allow_domain(a.domain, a.allow ~= false, RUN)
+      if not r then return nil, why end
+      return r
+    end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     local ok, why = ab:allow(a.domain, a.allow ~= false)

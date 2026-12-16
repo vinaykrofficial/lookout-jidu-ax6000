@@ -17,6 +17,7 @@ data class LookoutState(
   val syncOn: Boolean,
   val adblock: AdblockState,
   val adguard: AdguardState,
+  val adblockLean: AdblockLeanState = AdblockLeanState(),
   val days: List<String>,
   val events: List<EventEntry>,
   val health: List<HealthWarning> = emptyList(),
@@ -294,6 +295,72 @@ data class AdguardState(
   val activeOn: Boolean
     get() = installed && running && protection
 }
+
+data class AdblockLeanListItem(
+  val name: String,
+  val source: String,
+  val format: String,
+  val enabled: Boolean,
+  val ok: Boolean?,
+  val reason: String?,
+  val lines: Int,
+)
+
+data class AdblockLeanUpstream(
+  val addr: String,
+  val ms: Int,
+  val sent: Int,
+  val failed: Int,
+)
+
+data class AdblockLeanState(
+  val installed: Boolean = false,
+  val version: String = "",
+  val blockset: String = "01",
+  val state: String = "stopped",
+  val active: Boolean = false,
+  val paused: Boolean = false,
+  val busy: Boolean = false,
+  val busyAction: String? = null,
+  val bootEnabled: Boolean = false,
+  val earlyBoot: Boolean = false,
+  val engine: String = "abl-engine",
+  val engineRunning: Boolean = false,
+  val entries: Int = 0,
+  val allowEntries: Int = 0,
+  val localBlockEntries: Int = 0,
+  val allow: List<String> = emptyList(),
+  val listsCount: Int = 0,
+  val listsFailed: Int = 0,
+  val lists: List<AdblockLeanListItem> = emptyList(),
+  val whitelistMode: Boolean = false,
+  val deduplication: Boolean = true,
+  val persist: Boolean = false,
+  val updSchedule: String = "disable",
+  val updated: Long = 0L,
+  val lastDuration: String? = null,
+  val runOk: Boolean? = null,
+  val dohBlock: Boolean = false,
+  val dohBlockAvailable: Boolean = false,
+  val encryptedDns: Boolean = false,
+  val encryptedDnsInstalled: Boolean = false,
+  val encryptedDnsAvailable: Boolean = false,
+  val statsMode: String = "off",
+  val statsStopped: String? = null,
+  val statsAvailable: Boolean = false,
+  val today: Int? = null,
+  val total: Int? = null,
+  val cached: Int? = null,
+  val fwd: Int? = null,
+  val localUs: Int? = null,
+  val top: List<NamedCount> = emptyList(),
+  val topClients: List<NamedCount> = emptyList(),
+  val upstreams: List<AdblockLeanUpstream> = emptyList(),
+  val engineRssKb: Int = 0,
+  val dnsmasqRssKb: Int = 0,
+  val dohRssKb: Int = 0,
+  val blocksetKb: Int = 0,
+)
 
 data class EventEntry(
   val ts: Long,
