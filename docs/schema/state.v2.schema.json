@@ -408,6 +408,13 @@
           "items": {
             "$ref": "#/$defs/segment"
           }
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "wired switch/bridge ports on the LAN (absent when not reported by the firmware)"
         }
       },
       "required": [

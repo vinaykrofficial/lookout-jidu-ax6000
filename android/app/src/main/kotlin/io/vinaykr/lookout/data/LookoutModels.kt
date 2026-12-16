@@ -32,6 +32,7 @@ data class LookoutState(
   val dnsUpstreamEditable: Boolean = false,
   val perDeviceDomains: Boolean = true,
   val isApMode: Boolean = false,
+  val lanPorts: List<String> = emptyList(),
 ) {
   fun activeAdEngine(): String {
     if (adguard.installed && adguard.inUse) return "adguard"

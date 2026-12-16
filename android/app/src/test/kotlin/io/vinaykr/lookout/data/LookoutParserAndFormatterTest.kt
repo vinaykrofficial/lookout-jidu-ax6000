@@ -601,4 +601,25 @@ class LookoutParserAndFormatterTest {
     """.trimIndent()
     assertEquals("adblock-lean-plus", LookoutJsonParser.parseState(ablActiveWithoutFlagJson).activeAdEngine())
   }
+
+  @Test
+  fun parseStateReadsLanPorts() {
+    val json = """
+      {
+        "schema": 2,
+        "ts": 1796800400,
+        "router": {"model": "JioRouter AX6000"},
+        "wan": {"ifname": "pppoe-wan", "ip4": "10.0.0.2"},
+        "lan": {"segments": [{"id": "lan", "role": "lan", "ifname": "br-lan", "ip4": "192.168.2.1"}], "ports": ["lan1", "lan2", "lan3", "lan4"]},
+        "devices": [
+          {"mac": "aa:bb:cc:dd:ee:01", "link": {"type": "wired", "port": "lan1"}},
+          {"mac": "aa:bb:cc:dd:ee:02", "link": {"type": "wired", "port": "lan3"}}
+        ]
+      }
+    """.trimIndent()
+    val state = LookoutJsonParser.parseState(json)
+    assertEquals(listOf("lan1", "lan2", "lan3", "lan4"), state.lanPorts)
+    assertEquals("lan1", state.devices[0].port)
+    assertEquals("lan3", state.devices[1].port)
+  }
 }
