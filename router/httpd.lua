@@ -15,14 +15,119 @@ local EDGE = require "lookout.edge"
 
 local serve_ip
 if arg and arg[1] == "--serve" then
-  local host = arg[2] or "192.168.2.1"
-  local port = tonumber(arg[3]) or 8080
-  local srv = nixio.socket("inet", "stream")
-  if not srv then io.stderr:write("httpd: socket failed\n"); os.exit(1) end
-  srv:setopt("socket", "reuseaddr", 1)
-  local ok, _, msg = srv:bind(host, port)
-  if not ok then io.stderr:write("httpd: bind " .. host .. ":" .. port .. " failed: " .. tostring(msg) .. "\n"); os.exit(1) end
-  if not srv:listen(16) then io.stderr:write("httpd: listen failed\n"); os.exit(1) end
+  local targets, seen_t = {}, {}
+  local default_port = 8080
+  local function add_target(host, port_s)
+    if not host or host == "" then return end
+    local clean = host:gsub("^%[", ""):gsub("%]$", "")
+    local p = tonumber(port_s) or default_port
+    local v6 = clean:find(":", 1, true) ~= nil
+    local key = (v6 and ("[" .. clean .. "]") or clean) .. ":" .. tostring(p)
+    if not seen_t[key] then
+      seen_t[key] = true
+      targets[#targets + 1] = { key = key, host = clean, port = p, v6 = v6 }
+    end
+  end
+  local function parse_spec(spec)
+    for tok in tostring(spec or ""):gmatch("[^,%s]+") do
+      local h6, p6 = tok:match("^%[([%x:]+)%]:(%d+)$")
+      if h6 then default_port = tonumber(p6) or default_port; add_target(h6, p6)
+      else
+        local h4, p4 = tok:match("^([^:]+):(%d+)$")
+        if h4 then default_port = tonumber(p4) or default_port; add_target(h4, p4)
+        else add_target(tok, default_port) end
+      end
+    end
+  end
+  if #arg == 3 and arg[3] and arg[3]:match("^%d+$") then
+    default_port = tonumber(arg[3]) or 8080
+    add_target(arg[2], default_port)
+  else
+    for i = 2, #arg do parse_spec(arg[i]) end
+  end
+  if #targets == 0 then add_target("192.168.2.1", default_port) end
+
+  local srvs, bound_keys, pending = {}, {}, {}
+  local function bind_target(t)
+    if bound_keys[t.key] then return true end
+    local srv = nixio.socket(t.v6 and "inet6" or "inet", "stream")
+    if not srv then return nil, "socket failed" end
+    srv:setopt("socket", "reuseaddr", 1)
+    if t.v6 then pcall(function() srv:setopt("ipv6", "v6only", 1) end) end
+    local ok, _, msg = srv:bind(t.host, t.port)
+    if not ok then srv:close(); return nil, msg end
+    if not srv:listen(16) then srv:close(); return nil, "listen failed" end
+    pcall(function() srv:setblocking(false) end)
+    bound_keys[t.key] = true
+    srvs[#srvs + 1] = srv
+    return true
+  end
+
+  local first_err
+  for _, t in ipairs(targets) do
+    local ok, msg = bind_target(t)
+    if not ok then
+      pending[#pending + 1] = t
+      if not first_err then first_err = t.key .. ": " .. tostring(msg) end
+      io.stderr:write("httpd: bind " .. t.key .. " deferred: " .. tostring(msg) .. "\n")
+    end
+  end
+  if #srvs == 0 then
+    io.stderr:write("httpd: no listen sockets bound (" .. tostring(first_err) .. ")\n")
+    os.exit(1)
+  end
+
+  local function tailscale_sync(force_fw)
+    if not fs.stat("/sys/class/net/tailscale0") then return end
+    local function try_ip(ip, v6)
+      local clean = tostring(ip or ""):gsub("%%.*$", "")
+      if clean == "" then return end
+      if v6 and clean:match("^fe80:") then return end
+      local key = (v6 and ("[" .. clean .. "]") or clean) .. ":" .. tostring(default_port)
+      if not bound_keys[key] then
+        local t = { key = key, host = clean, port = default_port, v6 = v6 }
+        if bind_target(t) then
+          io.stderr:write("httpd: bound tailscale endpoint " .. key .. "\n")
+        end
+      end
+    end
+    try_ip("127.0.0.1", false)
+    local ok_if, addrs = pcall(function() return nixio.getifaddrs and nixio.getifaddrs() end)
+    if ok_if and type(addrs) == "table" then
+      for _, ifa in ipairs(addrs) do
+        if ifa.name == "tailscale0" and ifa.addr then
+          if ifa.family == "inet" then try_ip(ifa.addr, false)
+          elseif ifa.family == "inet6" then try_ip(ifa.addr, true) end
+        end
+      end
+    else
+      local f = io.popen("ip -o addr show dev tailscale0 2>/dev/null")
+      if f then
+        for ln in f:lines() do
+          local v4 = ln:match("inet%s+(%d+%.%d+%.%d+%.%d+)/")
+          if v4 then try_ip(v4, false) end
+          local v6 = ln:match("inet6%s+([%x:]+)/")
+          if v6 then try_ip(v6, true) end
+        end
+        f:close()
+      end
+    end
+    -- Ensure fw4/iptables allows inbound dashboard port from tailscale0 (subnet-routed LAN IP and 100.x Tailscale IP)
+    if force_fw then
+      local p = tostring(default_port)
+      os.execute(
+        'if ! uci -q get firewall.lookout_vpn.device 2>/dev/null | grep -qw tailscale0; then ' ..
+        'if command -v nft >/dev/null 2>&1 && nft list chain inet fw4 input >/dev/null 2>&1; then ' ..
+        'nft list chain inet fw4 input 2>/dev/null | grep -Fq "lookout-ts" || ' ..
+        'nft insert rule inet fw4 input iifname "tailscale0" tcp dport ' .. p .. ' counter accept comment "lookout-ts" 2>/dev/null || true; ' ..
+        'elif command -v iptables >/dev/null 2>&1; then ' ..
+        'iptables -C INPUT -i tailscale0 -p tcp --dport ' .. p .. ' -j ACCEPT 2>/dev/null || ' ..
+        'iptables -I INPUT -i tailscale0 -p tcp --dport ' .. p .. ' -j ACCEPT 2>/dev/null || true; ' ..
+        'fi; fi'
+      )
+    end
+  end
+
   os.execute("mkdir -p " .. RUN)
   local pf = io.open(RUN .. "/httpd.pid", "w")
   if pf then pf:write(tostring(nixio.getpid())); pf:close() end
@@ -35,24 +140,55 @@ if arg and arg[1] == "--serve" then
       if flags ~= "nohang" then break end
     end
   end
+  local last_check, last_fw = 0, os.time()
+  tailscale_sync(true)
+  local POLLIN = nixio.poll_flags("in")
+  local is_child = false
   while true do
     reap("nohang")
     if nchild >= 16 then reap() end
-    local cli, rip = srv:accept()
-    if cli then
-      local pid = nixio.fork()
-      if pid == 0 then
-        srv:close()
-        serve_ip = rip
-        nixio.dup(cli, nixio.stdin)
-        nixio.dup(cli, nixio.stdout)
-        if cli:fileno() > 2 then cli:close() end
-        break
-      elseif pid and pid > 0 then
-        children[pid] = true; nchild = nchild + 1
+    local now = os.time()
+    if now - last_check >= 5 then
+      last_check = now
+      local still = {}
+      for _, t in ipairs(pending) do
+        if not bind_target(t) then still[#still + 1] = t end
       end
-      cli:close()
+      pending = still
+      local do_fw = (now - last_fw) >= 15
+      if do_fw then last_fw = now end
+      tailscale_sync(do_fw)
     end
+    local pfds = {}
+    for i = 1, #srvs do pfds[i] = { fd = srvs[i], events = POLLIN } end
+    local ready = nixio.poll(pfds, #pending > 0 and 2000 or 5000)
+    if ready and ready > 0 then
+      for i = 1, #pfds do
+        if pfds[i].revents and pfds[i].revents ~= 0 then
+          local srv = srvs[i]
+          while nchild < 16 do
+            local cli, rip = srv:accept()
+            if not cli then break end
+            local pid = nixio.fork()
+            if pid == 0 then
+              for j = 1, #srvs do srvs[j]:close() end
+              serve_ip = rip and rip:gsub("^::[fF][fF][fF][fF]:", "") or rip
+              is_child = true
+              pcall(function() cli:setblocking(true) end)
+              nixio.dup(cli, nixio.stdin)
+              nixio.dup(cli, nixio.stdout)
+              if cli:fileno() > 2 then cli:close() end
+              break
+            elseif pid and pid > 0 then
+              children[pid] = true; nchild = nchild + 1
+            end
+            cli:close()
+          end
+          if is_child then break end
+        end
+      end
+    end
+    if is_child then break end
   end
 end
 

@@ -21,10 +21,17 @@ if ! { [ -f "$R/collector.pid" ] && kill -0 "$(cat "$R/collector.pid")" 2>/dev/n
   nice -n 10 lua "$B/lookoutd.lua" </dev/null >/dev/null 2>>"$R/err.log" &
 fi
 if ! { [ -f "$R/httpd.pid" ] && kill -0 "$(cat "$R/httpd.pid")" 2>/dev/null; }; then
-  if command -v tcpsvd >/dev/null 2>&1; then
-    tcpsvd -c 16 -C 8 "$LAN_IP" "$PORT" lua "$B/httpd.lua" </dev/null >/dev/null 2>>"$R/err.log" &
-    echo $! > "$R/httpd.pid"
-  else
-    lua "$B/httpd.lua" --serve "$LAN_IP" "$PORT" </dev/null >/dev/null 2>>"$R/err.log" &
-  fi
+  LISTEN_ADDRS=""
+  RAW_ADDRS=$(LOOKOUT_BASE="$B" ND_BASE="$B" lua "$B/cli.lua" _listen 2>/dev/null | tr '\n' ' ')
+  for _a in $RAW_ADDRS "${LAN_IP}:${PORT}" "127.0.0.1:${PORT}"; do
+    [ -n "$_a" ] || continue
+    case " $LISTEN_ADDRS " in
+      *" $_a "*) ;;
+      *) LISTEN_ADDRS="$LISTEN_ADDRS $_a" ;;
+    esac
+  done
+  LISTEN_ADDRS="${LISTEN_ADDRS# }"
+  # shellcheck disable=SC2086
+  lua "$B/httpd.lua" --serve $LISTEN_ADDRS </dev/null >/dev/null 2>>"$R/err.log" &
+  echo $! > "$R/httpd.pid"
 fi
