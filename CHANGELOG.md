@@ -2,6 +2,25 @@
 
 Release notes for archived versions older than the 2 latest releases. Archived APK installers are available on the [apk-archive](https://github.com/vinaykrofficial/lookout-jidu-ax6000/releases/tag/apk-archive) release.
 
+## v1.1.0 (2026-12-15)
+
+### What's New in v1.1.0
+- **Android Schema v2 & New Router Views:** Added Wi-Fi Channel Analyzer (`Channels`), `VPN & Policy Routing` (profiles, detected tunnels, Tailscale exit nodes, per-device routing), Access Points & Roaming tracking, Live `Performance` metrics (CPU, SoC temperature, RAM breakdown, service groups), Dashboard Health Warnings, and Remote Access / Cloud Sync / DNS Provider cards.
+- **Direct SSH Router Updater:** Added a **Router Update via SSH** card in the Android app Settings screen with saved/session credentials, `main` / `developement` branch update presets, `Check Status`, and live streaming terminal logs.
+- **Device Controls:** Added device type selector, Private mode toggle, Kick Wi-Fi, Erase History, and per-device VPN routing inside Device Details.
+
+### Router & Web Dashboard Fixes
+- **Physical ISP WAN Priority:** Fixed `detect_wan`, `isp_wan`, `lookoutd.lua`, and `normalize.lua` to prefer the underlying physical ISP WAN over WireGuard/OpenVPN overlays so WAN IP, live upload/download speeds, and traffic charts reflect real ISP traffic instead of VPN tunnel IPs.
+- **ISP Name & Provider Logos:** Fixed the `L.find_isp` (`smp.wan`) bug and `wan.ip4` lookup in `isp.lua`, and restored JIDU dynamic Indian ISP logo matching and recent foreground app fallback on the Web Dashboard.
+- **Branch Installer:** Updated `install.sh` so `LOOKOUT_BRANCH=developement` pulls directly from `developement` instead of falling back to the `main` release tarball.
+
+### Assets
+- `lookout-jidu-v1.1.0.apk` — Signed Android companion app (`versionCode 11`, `versionName 1.1.0`)
+- `lookout-jidu_1.1.0_all.ipk` — OpenWrt package (`opkg` / `apk`)
+- `lookout-jidu-ax6000.tgz` — Router installation tarball
+
+---
+
 ## v1.0.9 (2026-12-15)
 
 ## Lookout JIDU v1.0.9 (Upstream v1.0.6 + JIDU Router IPK/TGZ + Android APK)
