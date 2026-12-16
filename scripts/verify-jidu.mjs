@@ -93,6 +93,10 @@ function check(label, ok, detail = "") {
 
   const parser = read("android/app/src/main/kotlin/io/vinaykr/lookout/data/LookoutJsonParser.kt");
   check("Android parser falls back wan.isp to wan.isp_org", parser.includes('optString("isp", "").ifBlank'));
+  check("Android parser picks latest release containing an APK asset", parser.includes("fun parseLatestApkRelease("));
+
+  const apiClient = read("android/app/src/main/kotlin/io/vinaykr/lookout/data/LookoutApiClient.kt");
+  check("Android update client queries releases list for APK fallback", apiClient.includes("releases?per_page=10"));
 
   const gradle = read("android/app/build.gradle.kts");
   check("Android app keeps JSch SSH dependency", gradle.includes("com.github.mwiede:jsch"));
