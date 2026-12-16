@@ -161,16 +161,60 @@ local function wifi_device(L, d, perdom)
 end
 M.wifi_device = wifi_device   -- for the unit tests
 
+local function is_wifi_iface(L, x, port)
+  local meta = x.portmeta or {}
+  if meta.wifi and meta.wifi[port] then return true end
+  for _, i in ipairs(L.cfg.wifi or {}) do if i == port then return true end end
+  for _, r in ipairs(L.rad or {}) do for _, b in ipairs(r.bss or {}) do if b.ifname == port then return true end end end
+  return require("lookout.probes.hosts_fdb").is_wifi(port)
+end
+
 -- the bridge port a MAC sits behind, when it is a wired port (hosts_fdb); nil otherwise
 local function wired_port(L, x, mac)
   local port = x.ports and x.ports[mac]
-  if not port then return nil end
-  local meta = x.portmeta or {}
-  if meta.wifi and meta.wifi[port] then return nil end
-  for _, i in ipairs(L.cfg.wifi or {}) do if i == port then return nil end end
-  for _, r in ipairs(L.rad or {}) do for _, b in ipairs(r.bss or {}) do if b.ifname == port then return nil end end end
-  if require("lookout.probes.hosts_fdb").is_wifi(port) then return nil end
+  if not port or is_wifi_iface(L, x, port) then return nil end
   return port
+end
+
+local function is_non_lan_port(p)
+  return p == "lo" or p:match("^br%-") ~= nil or p:match("^docker") ~= nil or p:match("^lxc") ~= nil
+    or p:match("^virbr") ~= nil or p:match("^veth") ~= nil or p:match("^tun") ~= nil or p:match("^tap") ~= nil
+    or p:match("^wg") ~= nil or p:match("^awg") ~= nil or p:match("^tailscale") ~= nil or p:match("^cpu%d*$") ~= nil
+end
+
+local function port_sort_key(p)
+  local head, num = tostring(p):match("^(.-)(%d+)$")
+  return head or tostring(p), tonumber(num) or -1
+end
+
+local function wired_ports_of(L, x, devices)
+  local seen, out = {}, {}
+  local upbase = (L.cfg.topology == "ap" and x.uplink and x.uplink.port) and tostring(x.uplink.port):gsub("%.%d+$", "") or nil
+  local function add(raw)
+    if not raw or raw == "" then return end
+    local p = tostring(raw):gsub("%.%d+$", "")
+    if p == "" or seen[p] or p == upbase or is_non_lan_port(p) or is_wifi_iface(L, x, p) then return end
+    seen[p] = true; out[#out + 1] = p
+  end
+  for _, g in ipairs(x.topo and x.topo.segments or {}) do
+    if g.role == "lan" or not g.not_lan then
+      for _, m in ipairs(g.members or {}) do add(m) end
+    end
+  end
+  for _, d in ipairs(devices or {}) do
+    if type(d.link) == "table" and d.link.type == "wired" and d.link.port and not d.link.node and d.link.via ~= "uplink" then
+      add(d.link.port)
+    end
+  end
+  if #out == 0 then return nil end
+  table.sort(out, function(a, b)
+    local ha, na = port_sort_key(a)
+    local hb, nb = port_sort_key(b)
+    if ha ~= hb then return ha < hb end
+    if na ~= nb then return na < nb end
+    return a < b
+  end)
+  return out
 end
 
 -- LAN hosts that are not Wi-Fi stations of this router: from the neighbour table. With a bridge
@@ -539,6 +583,8 @@ function M.build(L, x)
   }
   -- (added here, not in the constructor above: a router's document keeps its key order)
   if L.isp_org and type(doc.wan) == "table" and (not cfg.isp_name or cfg.isp_name == "") then doc.wan.isp_org = L.isp_org end
+  local wp = wired_ports_of(L, x, devices)
+  if wp then doc.lan.ports = wp end
   if AB.upstream then doc.dns.upstream = AB.upstream end
   if uplink then doc.uplink = uplink end
   -- the other lookouts found on this network (peers.lua); absent when finding them is off

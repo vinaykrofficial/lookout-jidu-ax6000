@@ -407,6 +407,7 @@ object LookoutJsonParser {
       dnsUpstreamEditable = dnsUp?.optBoolean("editable", false) ?: false,
       perDeviceDomains = featObj.optBoolean("per_device_domains", true),
       isApMode = setupObj.optString("topology") == "ap",
+      lanPorts = lanObj.optStringList("ports"),
     )
   }
 

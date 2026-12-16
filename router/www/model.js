@@ -999,6 +999,7 @@ function load(raw) {
       prefix6: str(w.prefix6), peer: str(w.peer), isp: str(w.isp), isp_org: str(w.isp_org), home_cc: str(w.home_cc), down_bps: num(w.down_bps), up_bps: num(w.up_bps), today_rx_bytes: num(w.today_rx_bytes),
       today_tx_bytes: num(w.today_tx_bytes), spark_down_mbps: nums(w.spark_down_mbps), latency_ms: { cloudflare: num(lat.cloudflare), google: num(lat.google), isp: num(lat.isp) } },
     segments,
+    lanPorts: arr(obj(raw.lan).ports).map(str).filter(Boolean),
     radios: arr(raw.radios).map(obj).map(x => { const bss = arr(x.bss).map(obj);
       const ws = Array.isArray(x.widths_mhz) ? x.widths_mhz.map(Number).filter(n => n > 0) : null;
       return { id: str(x.id), phy: str(x.phy), band: band(x.band), channel: num(x.channel), freq_mhz: num(x.freq_mhz), width_mhz: num(x.width_mhz), widths_mhz: ws && ws.length ? ws : null, txpower_dbm: num(x.txpower_dbm),

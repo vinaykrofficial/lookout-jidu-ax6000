@@ -1475,6 +1475,14 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check("model: preserves hardware-supported radio widths_mhz",
     M.load({ schema: 2, ts: 1, radios: [{ id: "radio0", band: "5", channel: 36, width_mhz: 80, widths_mhz: [20, 40, 80] }] }).radios[0].widths_mhz,
     [20, 40, 80]);
+  check("model: exposes lanPorts from lan.ports",
+    M.load({ schema: 2, ts: 1, lan: { segments: [], ports: ["lan1", "lan2", "lan3", "lan4"] } }).lanPorts,
+    ["lan1", "lan2", "lan3", "lan4"]);
+  {
+    const appSrc = read("router/www/app.js");
+    check("ui: Topology splits wired hosts into per-port LAN branches",
+      /LAN Port \$\{m\[1\]\}/.test(appSrc) && /Ethernet \$\{m\[1\]\}/.test(appSrc) && /D\.lanPorts/.test(appSrc), true);
+  }
 }
 
 /* ---------- page addresses: the copies of app.js's SLUG ---------- */

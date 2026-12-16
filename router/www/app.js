@@ -1586,14 +1586,44 @@ const fitTxt = (t, max, f) => { t = String(t); if (fitTxt.w(t, f) <= max) return
 fitTxt.w = (t, f) => { const c = fitTxt.c || (fitTxt.c = document.createElement('canvas').getContext('2d')); c.font = `${f} ${getComputedStyle(document.body).fontFamily}`; return c.measureText(t).width; };
 function drawTopo() {
   const box = $('topoBox'), cw = Math.floor(box.clientWidth - 40); if (cw < 120 || !D) return;
-  const NH = 44, G = 22, RG = 12, BUS = 26, R = 7, RW = 196;
-  let NW = 168, links = '', out = '';
+  const NH = 44, G = 22, RG = 12, BUS = 26, R = 7;
+  let NW = 168, RW = 186, GAP = 26, links = '', out = '';
   const now = performance.now() / 1000; // negative delays keep the moving dots in phase across redraws
   const byName = (a, b) => a._c.label.localeCompare(b._c.label) || a.mac.localeCompare(b.mac);
-  // one group per radio band, then devices on a cable, then devices whose link is not known
-  const groups = [['5', 'f5'], ['2.4', 'f24'], ['6', 'f5'], ['wired', 'fw'], ['unknown', 'fw']].map(([b, cls]) => { const r = D.radios.find(x => x.band === b);
-    return { b, label: b === 'wired' ? 'Wired' : b === 'unknown' ? 'Other devices' : b + ' GHz radio', cls, r, glyph: r || BANDS.includes(b) ? ICON.radio : b === 'wired' ? ICON.eth : ICON.unknown,
+  const basePort = p => String(p || '').replace(/\.\d+$/, '');
+  const portSort = (a, b) => {
+    const [, ha = a, na = ''] = a.match(/^(.*?)(\d+)$/) || [];
+    const [, hb = b, nb = ''] = b.match(/^(.*?)(\d+)$/) || [];
+    if (ha !== hb) return ha.localeCompare(hb);
+    return na && nb ? Number(na) - Number(nb) : a.localeCompare(b);
+  };
+  const portLabel = p => {
+    let m = /^lan(\d+)$/i.exec(p); if (m) return `LAN Port ${m[1]}`;
+    m = /^eth(\d+)$/i.exec(p); if (m) return `Ethernet ${m[1]}`;
+    m = /^sw\d*p(\d+)$/i.exec(p); if (m) return `LAN Port ${m[1]}`;
+    return String(p).toUpperCase();
+  };
+  // one group per radio band, individual LAN ports for wired devices, then devices whose link is not known
+  const groups = [['5', 'f5'], ['2.4', 'f24'], ['6', 'f5']].map(([b, cls]) => { const r = D.radios.find(x => x.band === b);
+    return { b, label: b + ' GHz radio', cls, r, glyph: ICON.radio,
       list: D.devices.filter(d => connOf(d) === b && !d.node).sort(byName) }; }).filter(g => g.r || g.list.length);
+  const wiredList = D.devices.filter(d => connOf(d) === 'wired' && !d.node).sort(byName);
+  const knownPorts = new Set((D.lanPorts || []).map(basePort).filter(Boolean));
+  const portSet = new Set([...knownPorts, ...wiredList.map(d => basePort(d.port))].filter(Boolean));
+  if (portSet.size) {
+    [...portSet].sort(portSort).forEach(p => {
+      const list = wiredList.filter(d => basePort(d.port) === p);
+      if (knownPorts.has(p) || list.length) {
+        groups.push({ b: 'wired', port: p, label: portLabel(p), cls: 'fw', glyph: ICON.eth, list });
+      }
+    });
+    const unported = wiredList.filter(d => !basePort(d.port));
+    if (unported.length) groups.push({ b: 'wired', label: 'Other wired', cls: 'fw', glyph: ICON.eth, list: unported });
+  } else if (wiredList.length) {
+    groups.push({ b: 'wired', label: 'Wired', cls: 'fw', glyph: ICON.eth, list: wiredList });
+  }
+  const unknownList = D.devices.filter(d => connOf(d) === 'unknown' && !d.node).sort(byName);
+  if (unknownList.length) groups.push({ b: 'unknown', label: 'Other devices', cls: 'fw', glyph: ICON.unknown, list: unknownList });
   // the access points the owner named (and the confirmed lookouts working as one), in one group: drawn like devices, a click
   // opens Settings › Access points. One that shares its devices has them under it (the map is then an indented tree).
   const live = liveAps(), apDevs = n => D.devices.filter(d => d.node === PM.nodeKey(n)).sort(byName);
@@ -1641,7 +1671,12 @@ function drawTopo() {
   const wanBps = (D.wan.down_bps || 0) + (D.wan.up_bps || 0);
   const rsub = g => g.r ? `Ch. ${g.r.channel}, ${g.r.width_mhz} MHz, ${g.list.length} online` : g === up ? plural(g.n, 'device')
     : g.aps ? `${g.list.filter(d => !['down', 'unknown'].includes(d._ap.state)).length} of ${g.list.length} answering` : `${g.list.length} online`;
-  const GAP = 26, unit = NW + G, maxCols = Math.floor((cw - G / 2 - GAP * (all.length - 1)) / unit);
+  let unit = NW + G, maxCols = Math.floor((cw - G / 2 - GAP * (all.length - 1)) / unit);
+  if (all.length > 5 && maxCols < all.length && cw >= 1120) {
+    GAP = 16;
+    const fitNw = Math.floor((cw - G / 2 - GAP * (all.length - 1)) / all.length) - G;
+    if (fitNw >= 132) { NW = fitNw; RW = Math.min(186, NW + GAP - 4); unit = NW + G; maxCols = all.length; }
+  }
   let hgt;
   // an access point's devices under it: drawn under its node in the group, one level further in
   // A box plugged into another one (nodes[].parent) hangs off that one, a step further in, after its devices (three levels).

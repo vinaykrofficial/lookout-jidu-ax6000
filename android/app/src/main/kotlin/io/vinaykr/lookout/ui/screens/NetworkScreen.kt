@@ -151,13 +151,58 @@ fun NetworkScreen(
 
           val band5 = state.devices.filter { !it.wired && it.band == "5" }
           val band24 = state.devices.filter { !it.wired && it.band == "2.4" }
+          val band6 = state.devices.filter { !it.wired && it.band == "6" }
           val wired = state.devices.filter { it.wired }
+          val unknownDevs = state.devices.filter { !it.wired && it.band !in listOf("5", "2.4", "6") }
 
-          listOf(
-            Triple("5 GHz Wi-Fi", band5, semantic.accent),
-            Triple("2.4 GHz Wi-Fi", band24, semantic.wifiAccent),
-            Triple("Wired Ethernet", wired, semantic.good),
-          ).forEach { (title, list, accent) ->
+          fun basePort(port: String?): String = port.orEmpty().substringBefore('.').trim()
+          fun portSortKey(port: String): Pair<String, Int> {
+            val match = Regex("^(.*?)(\\d+)$").find(port)
+            return if (match != null) {
+              match.groupValues[1].lowercase() to (match.groupValues[2].toIntOrNull() ?: Int.MAX_VALUE)
+            } else {
+              port.lowercase() to Int.MAX_VALUE
+            }
+          }
+          fun portDisplayTitle(port: String): String {
+            Regex("^lan(\\d+)$", RegexOption.IGNORE_CASE).find(port)?.let {
+              return "LAN Port ${it.groupValues[1]}"
+            }
+            Regex("^eth(\\d+)$", RegexOption.IGNORE_CASE).find(port)?.let {
+              return "Ethernet ${it.groupValues[1]}"
+            }
+            Regex("^sw\\d*p(\\d+)$", RegexOption.IGNORE_CASE).find(port)?.let {
+              return "LAN Port ${it.groupValues[1]}"
+            }
+            return port.uppercase()
+          }
+
+          val portNames = (state.lanPorts.map { basePort(it) } + wired.map { basePort(it.port) })
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sortedWith(compareBy({ portSortKey(it).first }, { portSortKey(it).second }, { it }))
+
+          val sections = buildList {
+            add(Triple("5 GHz Radio", band5, semantic.accent))
+            add(Triple("2.4 GHz Radio", band24, semantic.wifiAccent))
+            if (band6.isNotEmpty() || state.radios.any { it.band == "6" }) {
+              add(Triple("6 GHz Radio", band6, semantic.accent))
+            }
+            if (portNames.isNotEmpty()) {
+              portNames.forEach { port ->
+                add(Triple(portDisplayTitle(port), wired.filter { basePort(it.port).equals(port, ignoreCase = true) }, semantic.good))
+              }
+              val unported = wired.filter { basePort(it.port).isBlank() }
+              if (unported.isNotEmpty()) add(Triple("Other Wired", unported, semantic.good))
+            } else {
+              add(Triple("Wired Ethernet", wired, semantic.good))
+            }
+            if (unknownDevs.isNotEmpty()) {
+              add(Triple("Other Devices", unknownDevs, semantic.mutedText))
+            }
+          }
+
+          sections.forEach { (title, list, accent) ->
             item {
               LookoutCard {
                 SectionHeader(
